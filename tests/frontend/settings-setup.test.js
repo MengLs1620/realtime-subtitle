@@ -284,3 +284,168 @@ describe('SettingsSetup recognition model', () => {
         expect(JSON.parse(page.fetch.mock.calls[0][1].body)).not.toHaveProperty('model');
     });
 });
+
+describe('SettingsSetup qwen provider', () => {
+    const qwenConfig = {
+        workspaceId: 'ws-1',
+        region: 'ap-southeast-1',
+        deepseekApiKey: 'ds-key',
+        deepseekModel: 'deepseek-flash',
+        deepseekBaseUrl: 'https://api.deepseek.com',
+        model: 'qwen3-asr-flash-realtime',
+    };
+    const backendQwenConfig = {
+        workspace_id: 'ws-env',
+        region: 'cn-beijing',
+        model: 'qwen3-asr-flash-realtime',
+        deepseek_model: 'deepseek-flash',
+        deepseek_base_url: 'https://api.deepseek.com',
+        deepseek_key_present: true,
+    };
+
+    it('posts qwen_config in a direct-only setup body even when relay was requested', async () => {
+        const env = setup({
+            state: { backendQwenConfig },
+        });
+
+        await env.controller.push('qwen', 'dash-key', {
+            mode: 'relay',
+            token: 'must-not-leak',
+            silent: true,
+            qwenConfig,
+        });
+
+        const body = JSON.parse(env.fetch.mock.calls[0][1].body);
+        expect(body).toEqual({
+            provider: 'qwen',
+            mode: 'direct',
+            api_key: 'dash-key',
+            qwen_config: {
+                workspace_id: 'ws-1',
+                region: 'ap-southeast-1',
+                model: 'qwen3-asr-flash-realtime',
+                deepseek_api_key: 'ds-key',
+                deepseek_model: 'deepseek-flash',
+                deepseek_base_url: 'https://api.deepseek.com',
+            },
+            sleep_on_silence: true,
+        });
+        expect(body).not.toHaveProperty('token');
+    });
+
+    it('falls back to the saved providerSettings.qwenConfig when a push does not name one', async () => {
+        const env = setup({
+            state: {
+                providerSettings: {
+                    providerOverride: 'qwen',
+                    keys: { qwen: 'dash-key' },
+                    qwenConfig,
+                },
+                backendQwenConfig,
+            },
+        });
+
+        await env.controller.push('qwen', null, { silent: true, mode: 'direct' });
+
+        const body = JSON.parse(env.fetch.mock.calls[0][1].body);
+        expect(body.qwen_config).toMatchObject({
+            workspace_id: 'ws-1',
+            region: 'ap-southeast-1',
+            deepseek_api_key: 'ds-key',
+        });
+    });
+
+    it('restores the saved qwen provider, DashScope key, and qwen_config on startup', async () => {
+        const env = setup({
+            state: {
+                translationProvider: 'soniox',
+                connectionMode: 'direct',
+                backendMode: 'direct',
+                providerSettings: {
+                    providerOverride: 'qwen',
+                    keys: { qwen: 'dash-key' },
+                    qwenConfig,
+                },
+                backendQwenConfig,
+                backendBootId: 'boot-1',
+                pushedOverrideBootId: null,
+            },
+        });
+
+        const result = await env.controller.syncFromStorage({ startup: true });
+
+        expect(result.ok).toBe(true);
+        const body = JSON.parse(env.fetch.mock.calls[0][1].body);
+        expect(body).toEqual({
+            provider: 'qwen',
+            mode: 'direct',
+            api_key: 'dash-key',
+            qwen_config: {
+                workspace_id: 'ws-1',
+                region: 'ap-southeast-1',
+                model: 'qwen3-asr-flash-realtime',
+                deepseek_api_key: 'ds-key',
+                deepseek_model: 'deepseek-flash',
+                deepseek_base_url: 'https://api.deepseek.com',
+            },
+            sleep_on_silence: true,
+            startup: true,
+        });
+        expect(body).not.toHaveProperty('token');
+    });
+
+    it('does not push qwen twice to the same backend boot', async () => {
+        const env = setup({
+            state: {
+                connectionMode: 'direct',
+                backendMode: 'direct',
+                providerSettings: { providerOverride: 'qwen', keys: { qwen: 'dash-key' }, qwenConfig },
+                backendQwenConfig,
+                backendBootId: 'boot-1',
+                pushedOverrideBootId: 'boot-1',
+            },
+        });
+
+        await expect(env.controller.syncFromStorage({ startup: true })).resolves.toBeNull();
+        expect(env.fetch).not.toHaveBeenCalled();
+    });
+
+    it('feeds backendQwenConfig into the direct setup decision', () => {
+        const matchingBackend = {
+            ...backendQwenConfig,
+            workspace_id: 'ws-1',
+            region: 'ap-southeast-1',
+        };
+        const env = setup({
+            state: {
+                translationProvider: 'qwen',
+                backendMode: 'direct',
+                backendKeySource: 'localstorage',
+                backendQwenConfig: matchingBackend,
+                providerSettings: { providerOverride: 'qwen', keys: { qwen: 'dash-key' }, qwenConfig },
+            },
+        });
+
+        expect(env.controller.directNeedsSetup({
+            provider: 'qwen',
+            apiKeyToPush: 'dash-key',
+            previousKey: 'dash-key',
+            qwenConfig,
+            previousQwenConfig: qwenConfig,
+        })).toBe(false);
+        expect(env.controller.directNeedsSetup({
+            provider: 'qwen',
+            apiKeyToPush: 'dash-key',
+            previousKey: 'dash-key',
+            qwenConfig: { ...qwenConfig, workspaceId: 'ws-other' },
+            previousQwenConfig: qwenConfig,
+        })).toBe(true);
+        expect(env.controller.directNeedsSetup({
+            provider: 'qwen',
+            apiKeyToPush: 'dash-key',
+            previousKey: 'dash-key',
+            qwenConfig: { ...qwenConfig, deepseekApiKey: 'ds-other' },
+            previousQwenConfig: qwenConfig,
+        })).toBe(true);
+    });
+});

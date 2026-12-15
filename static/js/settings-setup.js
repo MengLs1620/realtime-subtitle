@@ -31,6 +31,7 @@
                 mode = null,
                 token = null,
                 localConfig = null,
+                qwenConfig = undefined,
             } = pushOptions;
             try {
                 // Every push carries the user's saved model for the provider
@@ -38,13 +39,22 @@
                 const model = pushOptions.model !== undefined
                     ? pushOptions.model
                     : policy.savedProviderModel(state().providerSettings, provider, state().providerModels);
+                const current = state();
+                // The qwen block (workspace, region, DeepSeek key/model/base
+                // URL) is persisted in providerSettings; explicit options win.
+                const effectiveQwenConfig = qwenConfig !== undefined
+                    ? qwenConfig
+                    : (provider === 'qwen' && current.providerSettings
+                        ? current.providerSettings.qwenConfig
+                        : null);
                 const body = policy.buildSetupBody(provider, apiKey, {
                     region,
                     mode,
                     token,
                     localConfig,
                     model,
-                    sleepOnSilence: state().sleepOnSilenceEnabled,
+                    qwenConfig: effectiveQwenConfig,
+                    sleepOnSilence: current.sleepOnSilenceEnabled,
                 });
                 if (pushOptions.startPaused) body.start_paused = true;
                 if (pushOptions.offlineMode) body.offline_mode = true;
@@ -105,6 +115,7 @@
                 backendKeySource: current.backendKeySource,
                 setupRequired: current.setupRequired,
                 providerModels: current.providerModels,
+                backendQwenConfig: current.backendQwenConfig,
             });
         }
 

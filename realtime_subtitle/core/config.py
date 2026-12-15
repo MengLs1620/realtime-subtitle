@@ -398,15 +398,48 @@ def _env_json(name: str, default: dict | None = None) -> dict:
         return default
 
 # ======================== Translation provider selection ========================
-# Which STT/translation backend to use: "soniox" | "gemini" | "local".
+# Which STT/translation backend to use: "soniox" | "gemini" | "local" | "qwen".
 # Normally resolved interactively at startup (see provider_setup.py) and persisted
 # to .env as TRANSLATION_PROVIDER. If unset/invalid here, default to "soniox".
 _TRANSLATION_PROVIDER_RAW = _env_str("TRANSLATION_PROVIDER", "")
 TRANSLATION_PROVIDER = str(_TRANSLATION_PROVIDER_RAW).strip().lower()
-if TRANSLATION_PROVIDER not in ("soniox", "gemini", "local"):
+if TRANSLATION_PROVIDER not in ("soniox", "gemini", "local", "qwen"):
     if _TRANSLATION_PROVIDER_RAW.strip():
         print(f"⚠️  Invalid TRANSLATION_PROVIDER: {_TRANSLATION_PROVIDER_RAW}, fallback to: soniox")
     TRANSLATION_PROVIDER = "soniox"
+
+# ======================== Qwen realtime ASR + DeepSeek draft translation ========================
+# Pure-cloud provider for users whose GPU is fully occupied by VRChat:
+# - Qwen official realtime ASR turns the desktop/mic audio into an evolving text
+#   hypothesis (no local ASR or translation model is loaded);
+# - the LLM_* settings below are reused for DeepSeek draft translation. The
+#   draft translator lives in realtime_subtitle.llm.draft_translate.
+# The realtime ASR endpoint uses a workspace-specific host and an API key from
+# the same Alibaba Cloud Model Studio region. These values are intentionally
+# read-only environment settings; the API key can also be supplied from the
+# Web UI like the other direct providers.
+DASHSCOPE_API_KEY = _env_str("DASHSCOPE_API_KEY", "").strip()
+QWEN_REALTIME_MODEL = _env_str("QWEN_REALTIME_MODEL", "qwen3-asr-flash-realtime").strip() or "qwen3-asr-flash-realtime"
+QWEN_REALTIME_REGION = _env_str("QWEN_REALTIME_REGION", "cn-beijing").strip().lower()
+if QWEN_REALTIME_REGION not in ("cn-beijing", "ap-southeast-1"):
+    print(f"⚠️  Invalid QWEN_REALTIME_REGION: {QWEN_REALTIME_REGION}, fallback to: cn-beijing")
+    QWEN_REALTIME_REGION = "cn-beijing"
+QWEN_REALTIME_WORKSPACE_ID = _env_str("QWEN_REALTIME_WORKSPACE_ID", "").strip()
+# Optional full WebSocket URL override for a private gateway or protocol tests.
+QWEN_REALTIME_URL = _env_str("QWEN_REALTIME_URL", "").strip()
+# Empty language means automatic detection. Otherwise a Qwen ASR language hint
+# (for example zh, en, ja); the provider's final detection still wins per row.
+QWEN_REALTIME_LANGUAGE = _env_str("QWEN_REALTIME_LANGUAGE", "").strip() or None
+QWEN_REALTIME_SILENCE_MS = max(200, min(6000, _env_int("QWEN_REALTIME_SILENCE_MS", 400)))
+QWEN_REALTIME_THRESHOLD = min(1.0, max(-1.0, _env_float("QWEN_REALTIME_THRESHOLD", 0.0)))
+QWEN_REALTIME_RECONNECT_SECONDS = max(0.2, _env_float("QWEN_REALTIME_RECONNECT_SECONDS", 1.0))
+# Draft translation has two quality/latency knobs:
+# - only re-translate when the stable, punctuation-terminated prefix changes;
+# - ignore changes smaller than this many characters.
+QWEN_DRAFT_MIN_CHARS = max(1, _env_int("QWEN_DRAFT_MIN_CHARS", 2))
+QWEN_DRAFT_MAX_CONTEXT_PAIRS = max(0, min(12, _env_int("QWEN_DRAFT_MAX_CONTEXT_PAIRS", 6)))
+QWEN_DRAFT_TIMEOUT_SECONDS = max(5.0, min(60.0, _env_float("QWEN_DRAFT_TIMEOUT_SECONDS", 25.0)))
+QWEN_DRAFT_MAX_CONCURRENCY = max(1, min(4, _env_int("QWEN_DRAFT_MAX_CONCURRENCY", 2)))
 
 
 # ======================== Local Qwen3-ASR + Hy-MT2 ========================
@@ -820,6 +853,10 @@ def get_sleep_on_silence_enabled(provider: str | None = None) -> bool:
     if _RUNTIME_SLEEP_ON_SILENCE_OVERRIDE is not None:
         return _RUNTIME_SLEEP_ON_SILENCE_OVERRIDE
     p = str(provider or TRANSLATION_PROVIDER or "soniox").strip().lower()
+    if p == "qwen":
+        # QwenRealtimeSession owns one websocket for the run; the Soniox/Gemini
+        # stream-rollover sleep machinery does not apply to it.
+        return False
     override = (
         _GEMINI_SLEEP_ON_SILENCE_OVERRIDE
         if p == "gemini"
@@ -976,9 +1013,9 @@ MIX_OTHER_VOLUME = 1.0 - MIX_OWN_VOLUME
 # True: enable diarization (frontend shows speaker labels, OSC output gets S0/S1 prefixes)
 # False: disable diarization (frontend hides speaker labels)
 # Gemini Live Translation does not support diarization, so it is forced off there.
-if TRANSLATION_PROVIDER == "gemini":
+if TRANSLATION_PROVIDER in ("gemini", "qwen"):
     if _env_bool("ENABLE_SPEAKER_DIARIZATION", False):
-        print("⚠️  ENABLE_SPEAKER_DIARIZATION is not supported by Gemini Live Translation; ignoring")
+        print(f"⚠️  ENABLE_SPEAKER_DIARIZATION is not supported by provider '{TRANSLATION_PROVIDER}'; ignoring")
     ENABLE_SPEAKER_DIARIZATION = False
 else:
     ENABLE_SPEAKER_DIARIZATION = _env_bool("ENABLE_SPEAKER_DIARIZATION", True)
@@ -1045,9 +1082,11 @@ SERVER_PORT = _env_int("SERVER_PORT", 8080)
 # - LLM_BASE_URL example: https://openrouter.ai/api/v1
 # - LLM_API_KEY is used for authentication
 # - LLM_MODEL example: openai/gpt-oss-120b:google-vertex
-LLM_BASE_URL = _env_str("LLM_BASE_URL", "")
+_DEFAULT_LLM_BASE_URL = "https://api.deepseek.com" if TRANSLATION_PROVIDER == "qwen" else ""
+_DEFAULT_LLM_MODEL = "deepseek-flash" if TRANSLATION_PROVIDER == "qwen" else "openai/gpt-oss-120b:google-vertex"
+LLM_BASE_URL = _env_str("LLM_BASE_URL", _DEFAULT_LLM_BASE_URL)
 LLM_API_KEY = _env_str("LLM_API_KEY", "")
-LLM_MODEL = _env_str("LLM_MODEL", "openai/gpt-oss-120b:google-vertex")
+LLM_MODEL = _env_str("LLM_MODEL", _DEFAULT_LLM_MODEL)
 
 # Default LLM translation mode: off | refine | translate
 # Effective only when browser has no stored history, or when LOCK_MANUAL_CONTROLS is enabled
@@ -1146,6 +1185,46 @@ def get_llm_api_key() -> str:
 def get_llm_api_keys() -> list[str]:
     """Return all configured LLM API keys (after parsing/stripping)."""
     return list(_LLM_API_KEYS)
+
+
+def configure_qwen_provider(
+    *,
+    workspace_id: str | None = None,
+    region: str | None = None,
+    model: str | None = None,
+    deepseek_api_key: str | None = None,
+    deepseek_model: str | None = None,
+    deepseek_base_url: str | None = None,
+) -> None:
+    """Apply direct-provider settings pushed by the local Web UI.
+
+    Secrets are held in memory only (like the other providers' runtime keys);
+    the program never writes ``.env``. Empty optional values leave the current
+    value alone so an environment fallback stays usable.
+    """
+    global QWEN_REALTIME_WORKSPACE_ID, QWEN_REALTIME_REGION, QWEN_REALTIME_MODEL
+    global LLM_BASE_URL, LLM_API_KEY, LLM_MODEL, _LLM_API_KEYS, _LLM_API_KEY_INDEX
+
+    workspace = str(workspace_id or "").strip()
+    if workspace:
+        QWEN_REALTIME_WORKSPACE_ID = workspace
+    r = str(region or "").strip().lower()
+    if r in ("cn-beijing", "ap-southeast-1"):
+        QWEN_REALTIME_REGION = r
+    qwen_model = str(model or "").strip()
+    if qwen_model:
+        QWEN_REALTIME_MODEL = qwen_model
+    base_url = str(deepseek_base_url or "").strip().rstrip("/")
+    if base_url:
+        LLM_BASE_URL = base_url
+    ds_model = str(deepseek_model or "").strip()
+    if ds_model:
+        LLM_MODEL = ds_model
+    key = str(deepseek_api_key or "").strip()
+    if key:
+        LLM_API_KEY = key
+        _LLM_API_KEYS = _parse_llm_api_keys(key)
+        _LLM_API_KEY_INDEX = 0
 
 
 # ======================== Hosted (relay) LLM tuning ========================
@@ -1320,6 +1399,13 @@ PROVIDER_CAPABILITIES = {
         "speaker_diarization": False,
         "two_way_translation": True,
     },
+    "qwen": {
+        # Qwen realtime ASR owns turn detection; the project only displays the
+        # evolving row and lets DeepSeek revise its translation in place.
+        "segment_mode": False,
+        "speaker_diarization": False,
+        "two_way_translation": False,
+    },
 }
 
 
@@ -1336,7 +1422,7 @@ def get_capabilities(provider: str | None = None) -> dict:
 
 def _compute_enable_speaker_diarization(provider: str) -> bool:
     """Diarization is Soniox-only."""
-    if provider in ("gemini", "local"):
+    if provider in ("gemini", "local", "qwen"):
         return False
     return _env_bool("ENABLE_SPEAKER_DIARIZATION", True)
 
@@ -1361,7 +1447,7 @@ def set_active_provider(provider: str) -> str:
     global TARGET_LANG_1, TARGET_LANG_2
 
     p = str(provider or "").strip().lower()
-    if p not in ("soniox", "gemini", "local"):
+    if p not in ("soniox", "gemini", "local", "qwen"):
         p = "soniox"
 
     TRANSLATION_PROVIDER = p
@@ -1387,6 +1473,9 @@ def set_uses_temp_api_key(provider: str, uses_temp: bool) -> None:
 
     p = str(provider or "").strip().lower()
     uses_temp = bool(uses_temp)
+    if p == "qwen":
+        # Qwen uses its own realtime client and has no temp-key dispenser.
+        return
     if p == "gemini":
         GEMINI_USES_TEMP_API_KEY = uses_temp
         GEMINI_SLEEP_ON_SILENCE = _derive_sleep_on_silence(

@@ -318,3 +318,106 @@ describe('TranslationModeController legacy status', () => {
         );
     });
 });
+
+describe('TranslationModeController qwen streaming translation', () => {
+    it('normalizes legacy non-off modes and exports the qwen normalizer', () => {
+        const { normalizeQwenTranslationUiMode } = TranslationModeController;
+        expect(normalizeQwenTranslationUiMode('hybrid')).toBe('accurate');
+        expect(normalizeQwenTranslationUiMode('fast')).toBe('accurate');
+        expect(normalizeQwenTranslationUiMode('accurate')).toBe('accurate');
+        expect(normalizeQwenTranslationUiMode(null)).toBe('accurate');
+        expect(normalizeQwenTranslationUiMode(' OFF ')).toBe('off');
+
+        const page = createHarness({ storedUiMode: 'hybrid' });
+        // Before the backend switches, selecting qwen in the form already
+        // narrows the picker to its two valid modes.
+        page.runtime.selectedProvider = 'qwen';
+        expect(page.controller.getAvailableTranslationModes()).toEqual(['accurate', 'off']);
+        page.runtime.selectedProvider = 'soniox';
+        expect(page.controller.getAvailableTranslationModes())
+            .toEqual(['fast', 'accurate', 'hybrid', 'off']);
+    });
+
+    it('turns a stored hybrid mode into accurate and syncs it immediately', async () => {
+        const fetch = vi.fn(async () => jsonResponse({ mode: 'accurate', needs_restart: false }));
+        const page = createHarness({ storedUiMode: 'hybrid', fetch });
+
+        await page.controller.applyBackendConfig({
+            provider: 'qwen',
+            translation_ui_mode: 'accurate',
+            llm_refine_available: true,
+            boot_id: 'boot-a',
+        });
+
+        expect(page.controller.getTranslationUiMode()).toBe('accurate');
+        expect(page.controller.getLlmRefineMode()).toBe('translate');
+        expect(page.controller.isTranslateMode()).toBe(true);
+        expect(page.controller.getAvailableTranslationModes()).toEqual(['accurate', 'off']);
+        expect(fetch).toHaveBeenCalledTimes(1);
+        expect(fetch).toHaveBeenCalledWith('/translation-mode', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: 'accurate' }),
+        });
+        expect(page.stored.uiMode).toBe('accurate');
+        expect(page.session.applyLlmMode).toHaveBeenCalledWith('translate', 'refine');
+    });
+
+    it('forces the normalized sync even when the boot was already marked synced', async () => {
+        const fetch = vi.fn(async () => jsonResponse({ mode: 'accurate', needs_restart: false }));
+        const page = createHarness({ storedUiMode: 'fast', fetch });
+        page.controller.setTranslationModeSynced(true);
+
+        await page.controller.applyBackendConfig({
+            provider: 'qwen',
+            translation_ui_mode: 'accurate',
+            llm_refine_available: true,
+            boot_id: 'boot-a',
+        });
+
+        expect(fetch).toHaveBeenCalledTimes(1);
+        expect(page.controller.getTranslationUiMode()).toBe('accurate');
+        expect(page.stored.uiMode).toBe('accurate');
+    });
+
+    it('keeps a valid off choice and syncs it without turning it into fast', async () => {
+        const fetch = vi.fn(async () => jsonResponse({ mode: 'off', needs_restart: false }));
+        const page = createHarness({ storedUiMode: 'off', fetch });
+
+        await page.controller.applyBackendConfig({
+            provider: 'qwen',
+            translation_ui_mode: 'accurate',
+            llm_refine_available: true,
+            boot_id: 'boot-a',
+        });
+
+        expect(page.controller.getTranslationUiMode()).toBe('off');
+        expect(page.controller.getLlmRefineMode()).toBe('off');
+        expect(fetch).toHaveBeenCalledWith('/translation-mode', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: 'off' }),
+        });
+        expect(page.stored.uiMode).toBe('off');
+    });
+
+    it('honors a server-reported off mode for qwen', async () => {
+        const fetch = vi.fn(async () => jsonResponse({ mode: 'off', needs_restart: false }));
+        const page = createHarness({ storedUiMode: 'hybrid', fetch });
+
+        await page.controller.applyBackendConfig({
+            provider: 'qwen',
+            translation_ui_mode: 'off',
+            llm_refine_available: true,
+            boot_id: 'boot-a',
+        });
+
+        expect(page.controller.getTranslationUiMode()).toBe('off');
+        expect(page.stored.uiMode).toBe('off');
+        expect(fetch).toHaveBeenCalledWith('/translation-mode', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: 'off' }),
+        });
+    });
+});

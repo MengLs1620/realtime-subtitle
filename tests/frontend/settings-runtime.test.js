@@ -401,3 +401,65 @@ describe('SettingsRuntime save orchestration', () => {
         page.dom.window.close();
     });
 });
+
+describe('SettingsRuntime qwen translation modes', () => {
+    it('offers only accurate and off for qwen, with dedicated labels and cost hint', () => {
+        const page = setup({
+            state: {
+                selectedProvider: 'qwen',
+                llmRefineAvailable: false,
+                translationUiMode: 'accurate',
+                translationUiModes: ['fast', 'accurate', 'hybrid', 'off'],
+            },
+        });
+
+        const picker = page.controller.renderTranslationModePicker();
+
+        expect(picker.options).toEqual([
+            { value: 'accurate', label: 'translation_mode_qwen_accurate' },
+            { value: 'off', label: 'translation_mode_qwen_off' },
+        ]);
+        expect(picker.value).toBe('accurate');
+        expect(page.document.getElementById('translationSection').hidden).toBe(false);
+        expect(page.document.getElementById('translationHint').hidden).toBe(false);
+        expect(page.document.getElementById('translationHint').textContent).toBe('translation_cost_qwen');
+
+        picker.choose('off');
+        expect(page.document.getElementById('translationHint').hidden).toBe(true);
+        expect(page.document.getElementById('translationHint').textContent).toBe('');
+        page.dom.window.close();
+    });
+
+    it('keeps off selectable for qwen while accurate is active', () => {
+        const page = setup({
+            state: {
+                selectedProvider: 'qwen',
+                llmRefineAvailable: true,
+                translationUiMode: 'accurate',
+                translationUiModes: ['accurate', 'off'],
+            },
+        });
+
+        const picker = page.controller.renderTranslationModePicker();
+
+        expect(picker.options.map((option) => option.value)).toEqual(['accurate', 'off']);
+        expect(picker.value).toBe('accurate');
+        page.dom.window.close();
+    });
+
+    it('still hides off for other providers until the backend turns translation off', () => {
+        const page = setup({
+            state: {
+                selectedProvider: 'soniox',
+                llmRefineAvailable: true,
+                translationUiMode: 'accurate',
+                translationUiModes: ['fast', 'accurate', 'hybrid', 'off'],
+            },
+        });
+
+        const picker = page.controller.renderTranslationModePicker();
+
+        expect(picker.options.map((option) => option.value)).toEqual(['fast', 'accurate', 'hybrid']);
+        page.dom.window.close();
+    });
+});

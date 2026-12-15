@@ -4,6 +4,12 @@
     const SONIOX_REGIONS = Object.freeze(['us', 'eu', 'jp']);
     // Providers whose recognition model the user can pick.
     const MODEL_PROVIDERS = Object.freeze(['soniox', 'gemini']);
+    // Qwen realtime ASR + DeepSeek draft translation: direct-only provider.
+    const QWEN_REGIONS = Object.freeze(['cn-beijing', 'ap-southeast-1']);
+    const QWEN_DEFAULT_REGION = 'cn-beijing';
+    const QWEN_DEFAULT_MODEL = 'qwen3-asr-flash-realtime';
+    const QWEN_DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
+    const QWEN_DEFAULT_DEEPSEEK_BASE_URL = 'https://api.deepseek.com';
 
     function providerModelInfo(providerModels, provider) {
         const info = providerModels && typeof providerModels === 'object'
@@ -59,7 +65,11 @@
         return settings.mode === 'relay' && !!settings.token;
     }
 
-    function resolveConnectionMode({ relayAvailable, serverSettings } = {}) {
+    function resolveConnectionMode({ relayAvailable, serverSettings, providerSettings } = {}) {
+        // Qwen is direct-only: it never signs in to the hosted relay.
+        if (providerSettings && providerSettings.providerOverride === 'qwen') {
+            return 'direct';
+        }
         if (!relayAvailable) {
             return 'direct';
         }
@@ -78,6 +88,107 @@
         return supportedRegions.includes(normalized) ? normalized : 'us';
     }
 
+    function normalizeQwenRegion(region) {
+        const normalized = String(region || '').trim().toLowerCase();
+        return QWEN_REGIONS.includes(normalized) ? normalized : QWEN_DEFAULT_REGION;
+    }
+
+    function normalizeQwenDeepseekBaseUrl(value) {
+        const raw = String(value || '').trim().replace(/\/+$/, '');
+        return raw || QWEN_DEFAULT_DEEPSEEK_BASE_URL;
+    }
+
+    // Persisted shape (providerSettings.qwenConfig). Accepts the backend's
+    // snake_case names too so one normalizer covers saved, backend and draft
+    // values. The DeepSeek key is separate from keys.qwen (DashScope key).
+    function normalizeQwenConfig(config) {
+        const source = config && typeof config === 'object' ? config : {};
+        const pick = (camel, snake) => {
+            const value = source[camel] !== undefined ? source[camel] : source[snake];
+            return value === undefined || value === null ? '' : String(value).trim();
+        };
+        return {
+            workspaceId: pick('workspaceId', 'workspace_id'),
+            region: normalizeQwenRegion(pick('region', 'region')),
+            deepseekApiKey: pick('deepseekApiKey', 'deepseek_api_key'),
+            deepseekModel: pick('deepseekModel', 'deepseek_model') || QWEN_DEFAULT_DEEPSEEK_MODEL,
+            deepseekBaseUrl: normalizeQwenDeepseekBaseUrl(pick('deepseekBaseUrl', 'deepseek_base_url')),
+            model: pick('model', 'model') || QWEN_DEFAULT_MODEL,
+        };
+    }
+
+    // Saved local values win over the environment defaults reported by
+    // /ui-config; the backend never sends the DeepSeek secret to the browser.
+    function resolveQwenConfig(savedConfig, backendQwenConfig = null) {
+        const saved = savedConfig && typeof savedConfig === 'object' ? savedConfig : {};
+        const backend = backendQwenConfig && typeof backendQwenConfig === 'object'
+            ? backendQwenConfig
+            : {};
+        const pick = (camel, snake) => {
+            const local = saved[camel] !== undefined ? saved[camel] : saved[snake];
+            if (local !== undefined && local !== null && String(local).trim() !== '') {
+                return String(local).trim();
+            }
+            const remote = backend[snake] !== undefined ? backend[snake] : backend[camel];
+            if (remote !== undefined && remote !== null && String(remote).trim() !== '') {
+                return String(remote).trim();
+            }
+            return '';
+        };
+        const apiKey = saved.deepseekApiKey !== undefined
+            ? saved.deepseekApiKey
+            : saved.deepseek_api_key;
+        return {
+            workspaceId: pick('workspaceId', 'workspace_id'),
+            region: normalizeQwenRegion(pick('region', 'region')),
+            deepseekApiKey: apiKey === undefined || apiKey === null ? '' : String(apiKey).trim(),
+            deepseekModel: pick('deepseekModel', 'deepseek_model') || QWEN_DEFAULT_DEEPSEEK_MODEL,
+            deepseekBaseUrl: normalizeQwenDeepseekBaseUrl(pick('deepseekBaseUrl', 'deepseek_base_url')),
+            model: pick('model', 'model') || QWEN_DEFAULT_MODEL,
+        };
+    }
+
+    function buildQwenSetupConfig(config) {
+        const normalized = normalizeQwenConfig(config);
+        return {
+            workspace_id: normalized.workspaceId,
+            region: normalized.region,
+            model: normalized.model,
+            deepseek_api_key: normalized.deepseekApiKey,
+            deepseek_model: normalized.deepseekModel,
+            deepseek_base_url: normalized.deepseekBaseUrl,
+        };
+    }
+
+    // Whether the saved DeepSeek/workspace settings still have to be pushed.
+    // The backend only reports whether *some* DeepSeek key is present, so a
+    // changed saved key always needs a push; an unchanged saved key does not.
+    function qwenConfigNeedsSetup({
+        qwenConfig = null,
+        previousQwenConfig = null,
+        backendQwenConfig = null,
+    } = {}) {
+        const backend = backendQwenConfig && typeof backendQwenConfig === 'object'
+            ? backendQwenConfig
+            : null;
+        if (!backend) return true;
+        const desired = normalizeQwenConfig(qwenConfig);
+        if (desired.workspaceId !== String(backend.workspace_id || '').trim()) return true;
+        if (desired.region !== normalizeQwenRegion(backend.region)) return true;
+        const backendDeepseekModel = String(backend.deepseek_model || '').trim()
+            || QWEN_DEFAULT_DEEPSEEK_MODEL;
+        if (desired.deepseekModel !== backendDeepseekModel) return true;
+        if (desired.deepseekBaseUrl !== normalizeQwenDeepseekBaseUrl(backend.deepseek_base_url)) {
+            return true;
+        }
+        if (desired.deepseekApiKey) {
+            const previous = previousQwenConfig ? normalizeQwenConfig(previousQwenConfig) : null;
+            if (!previous || previous.deepseekApiKey !== desired.deepseekApiKey) return true;
+            if (backend.deepseek_key_present !== true) return true;
+        }
+        return false;
+    }
+
     function buildSetupBody(provider, apiKey, {
         region = null,
         mode = null,
@@ -85,6 +196,7 @@
         sleepOnSilence = null,
         localConfig = null,
         model = null,
+        qwenConfig = null,
     } = {}) {
         const body = { provider };
         if (mode) {
@@ -106,6 +218,14 @@
         if (provider === 'local' && localConfig && typeof localConfig === 'object') {
             body.local_config = localConfig;
         }
+        if (provider === 'qwen') {
+            // Qwen is direct-only: never forward relay credentials, and always
+            // send the full Qwen/DeepSeek settings block.
+            body.mode = 'direct';
+            delete body.token;
+            if (apiKey) body.api_key = apiKey;
+            body.qwen_config = buildQwenSetupConfig(qwenConfig);
+        }
         if (typeof sleepOnSilence === 'boolean') {
             body.sleep_on_silence = sleepOnSilence;
         }
@@ -125,6 +245,9 @@
         setupRequired,
         model = null,
         providerModels = null,
+        qwenConfig = null,
+        previousQwenConfig = null,
+        backendQwenConfig = null,
     } = {}) {
         const desiredKeySource = apiKeyToPush ? 'localstorage' : 'env';
         const keyChanged = String(previousKey || '') !== String(apiKeyToPush || '');
@@ -136,6 +259,11 @@
             && normalizeSonioxRegion(region) !== backendSonioxRegion;
         const keySourceMismatch = backendKeySource !== desiredKeySource;
         const modelMismatch = !!model && model !== backendProviderModel(providerModels, provider);
+        const qwenMismatch = provider === 'qwen' && qwenConfigNeedsSetup({
+            qwenConfig,
+            previousQwenConfig,
+            backendQwenConfig,
+        });
 
         return !!(
             setupRequired
@@ -145,6 +273,7 @@
             || keyChanged
             || keySourceMismatch
             || modelMismatch
+            || qwenMismatch
         );
     }
 
@@ -182,6 +311,7 @@
         pushedOverrideBootId,
         backendBootId,
         providerModels = null,
+        backendQwenConfig = null,
     } = {}) {
         if (lockManualControls) {
             return null;
@@ -189,6 +319,24 @@
 
         const settings = providerSettings || {};
         const desiredProvider = settings.providerOverride || translationProvider || 'soniox';
+        if (desiredProvider === 'qwen') {
+            // Qwen is direct-only, and its DeepSeek key / workspace / region
+            // are runtime state on the backend (the DeepSeek key never touches
+            // .env). Restore the whole saved block once per backend boot.
+            if (backendBootId && pushedOverrideBootId === backendBootId) {
+                return null;
+            }
+            return {
+                provider: 'qwen',
+                apiKey: (settings.keys && settings.keys.qwen) || null,
+                options: {
+                    silent: true,
+                    mode: 'direct',
+                    region: null,
+                    qwenConfig: resolveQwenConfig(settings.qwenConfig, backendQwenConfig),
+                },
+            };
+        }
         const desiredRegion = backendSonioxCustomUrl
             ? null
             : normalizeSonioxRegion(settings.sonioxRegion || backendSonioxRegion || 'us');
@@ -284,8 +432,13 @@
         relayAvailable,
         relayServerUrl,
         serverSettings,
+        providerSettings,
     } = {}) {
         if (lockManualControls || !relayAvailable || !relayServerUrl) {
+            return false;
+        }
+        // Qwen is direct-only: never push the user into hosted login for it.
+        if (providerSettings && providerSettings.providerOverride === 'qwen') {
             return false;
         }
         const server = serverSettings || {};
@@ -301,6 +454,11 @@
     const api = {
         SONIOX_REGIONS,
         MODEL_PROVIDERS,
+        QWEN_REGIONS,
+        QWEN_DEFAULT_REGION,
+        QWEN_DEFAULT_MODEL,
+        QWEN_DEFAULT_DEEPSEEK_MODEL,
+        QWEN_DEFAULT_DEEPSEEK_BASE_URL,
         providerModelOptions,
         backendProviderModel,
         savedProviderModel,
@@ -308,6 +466,12 @@
         hasExplicitConnectionMode,
         resolveConnectionMode,
         normalizeSonioxRegion,
+        normalizeQwenRegion,
+        normalizeQwenDeepseekBaseUrl,
+        normalizeQwenConfig,
+        resolveQwenConfig,
+        buildQwenSetupConfig,
+        qwenConfigNeedsSetup,
         buildSetupBody,
         directSettingsNeedSetup,
         relaySettingsNeedSetup,

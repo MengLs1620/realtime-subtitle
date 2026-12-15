@@ -35,6 +35,7 @@ Realtime Subtitle 可以采集桌面音频、单个应用窗口、麦克风，�
 - 单向翻译成指定语言（默认是系统语言），或在两种语言之间双向翻译。
 - 配置了 LLM 后可选翻译模式：**快速**（服务或本地模型自带的翻译）、**准确**（只用 LLM 翻译）、**混合**（先立即显示快速翻译，再换成 LLM 改进后的版本）。
 - LLM 支持任何 OpenAI 兼容接口（OpenRouter、Cerebras、DeepSeek、本地服务等）。
+- **本修改版新增 `Qwen + DeepSeek` 服务商**：千问官方实时听写只上传音频，不跑本地识别模型；DeepSeek 只翻译文字，并随中间识别稿反复修订同一行，形成“边听边改”的流式字幕体验。设置 → 服务里选 `Qwen + DeepSeek`，需要百炼 API Key、业务空间 ID 和自己的 DeepSeek API Key；详见 [纯云端配置说明](docs/QWEN_DEEPSEEK_zh.md)。
 
 **音频输入**
 

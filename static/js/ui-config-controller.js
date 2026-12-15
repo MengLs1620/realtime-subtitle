@@ -110,7 +110,11 @@
                 runtimePatch.envKeyPresent = {
                     soniox: !!data.env_key_present.soniox,
                     gemini: !!data.env_key_present.gemini,
+                    qwen: !!data.env_key_present.qwen,
                 };
+            }
+            if (data.qwen_config && typeof data.qwen_config === 'object') {
+                runtimePatch.backendQwenConfig = data.qwen_config;
             }
             if (typeof data.key_source === 'string') runtimePatch.backendKeySource = data.key_source;
             if (typeof data.soniox_region === 'string' && data.soniox_region.trim()) {

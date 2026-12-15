@@ -1,7 +1,7 @@
 """
 Non-interactive translation-provider resolution for startup.
 
-Resolves which backend (soniox | gemini | local) to use, without prompting the terminal
+Resolves which backend (soniox | gemini | local | qwen) to use, without prompting the terminal
 and without writing to .env. Resolution order:
 1. If TRANSLATION_PROVIDER is set (env/.env/CLI), use it.
 2. Otherwise infer from whichever provider already has a usable env key.
@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import os
 
-VALID_PROVIDERS = ("soniox", "gemini", "local")
+VALID_PROVIDERS = ("soniox", "gemini", "local", "qwen")
 
 
 def _normalize(value) -> str:
@@ -37,6 +37,8 @@ def provider_has_env_key(provider: str) -> bool:
             os.environ.get("GEMINI_API_KEY", "").strip()
             or os.environ.get("GEMINI_TEMP_KEY_URL", "").strip()
         )
+    if provider == "qwen":
+        return bool(os.environ.get("DASHSCOPE_API_KEY", "").strip())
     return False
 
 

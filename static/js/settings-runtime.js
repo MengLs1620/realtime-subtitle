@@ -226,6 +226,10 @@
             const modes = Array.isArray(configured) && configured.length
                 ? configured.filter((mode) => TRANSLATION_UI_MODES.includes(mode))
                 : [...TRANSLATION_UI_MODES];
+            if (selectedProvider() === 'qwen') {
+                // Qwen only has DeepSeek streaming draft translation and off.
+                return modes.filter((mode) => ['accurate', 'off'].includes(mode));
+            }
             return modes.filter((mode) => selectedProvider() === 'local'
                 ? (current.llmRefineAvailable || ['fast', 'off'].includes(mode))
                 : (mode !== 'off' || current.translationUiMode === 'off'));
@@ -583,6 +587,10 @@
         }
 
         function translationModeLabel(mode) {
+            if (selectedProvider() === 'qwen') {
+                if (mode === 'accurate') return t('translation_mode_qwen_accurate') || mode;
+                if (mode === 'off') return t('translation_mode_qwen_off') || mode;
+            }
             if (selectedProvider() === 'local' && ['fast', 'accurate', 'hybrid'].includes(mode)) {
                 return t(`translation_mode_local_${mode}`) || mode;
             }
@@ -590,6 +598,9 @@
         }
 
         function translationModeCostHint(mode) {
+            if (selectedProvider() === 'qwen') {
+                return ['fast', 'off'].includes(mode) ? '' : t('translation_cost_qwen');
+            }
             return ['fast', 'off'].includes(mode) ? '' : t('translation_cost_llm');
         }
 
@@ -621,7 +632,9 @@
 
         function renderTranslationModePicker() {
             const current = state();
-            const shown = (!!current.llmRefineAvailable || selectedProvider() === 'local') && !current.lockManualControls;
+            const provider = selectedProvider();
+            const shown = (!!current.llmRefineAvailable || provider === 'local' || provider === 'qwen')
+                && !current.lockManualControls;
             if (elements.translationModeSection) elements.translationModeSection.hidden = !shown;
             if (elements.translationModeSettingField) elements.translationModeSettingField.hidden = !shown;
             if (!shown) {

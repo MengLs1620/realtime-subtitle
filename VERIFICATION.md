@@ -1,0 +1,39 @@
+# Qwen + DeepSeek feature — verification record
+
+Date: 2026-12-15 (Asia/Shanghai). Working copy: `E:\DSH TEST\realtime-subtitle-qwen`, local branch `feature/qwen-deepseek-streaming` based on `825c4657ec4d53b153b281a2cecf662fa8d5fa44`.
+
+## What was verified
+
+- Python 3.12.14 in the workspace `.venv` (PyInstaller, pytest, runtime dependencies installed inside the workspace).
+- New backend tests: `tests/test_qwen_realtime_client.py` (76), `tests/test_llm_draft_translate.py` (142), `tests/test_qwen_session.py` (6), `tests/test_qwen_web_setup.py` (5) — **229 passed** in total.
+- Full backend suite: **1711 passed, 2 skipped, 8 failed**. The same 8 failures reproduce on an unmodified archive of the base commit in `git archive HEAD` (Linux-only path/encoding and platform-mocked tests; see list below). They are not caused by this feature.
+- Full frontend suite with the workspace Node 24 binary on PATH: **100 test files / 1086 tests passed**.
+- `node scripts/check-i18n.js`: passed — 7 languages, 600 keys each.
+- `python server.py --help`: provider choices include `qwen`.
+- Local loopback websocket self-check of the real client transport (by qwen-client agent, no external API): handshake, base64 audio frames, partial/final events, finish/finished and clean shutdown passed.
+- Edge headless static-layout check at 350 px (by frontend agent): four provider choices in 2×2 layout and Qwen section fit without overflow.
+- Final Windows build: `dist/RealtimeSubtitle.exe`, 88 MB, built 2026-12-15 08:19 (+08:00).
+  - SHA-256 `9efa6f7e997f4b03d1b7b1edffda3bede5b9f00bd80848adc0f44d7f3052545e`
+  - `RealtimeSubtitle.exe --help` exposes `--provider {soniox,gemini,local,qwen}`.
+  - Inspected the built archive: `static/index.html` contains `qwenSection` and `providerQwen`; `static/i18n.js` contains `qwen_workspace_id`; `PYZ` contains `realtime_subtitle.sessions.qwen_session`, `qwen_realtime_client`, `realtime_subtitle.llm.draft_translate`, and `websockets.asyncio.client`.
+
+## Known pre-existing failures (also fail on unmodified HEAD)
+
+- `tests/test_local_model_download.py::test_linux_runtime_downloads_official_tarball`
+- `tests/test_timed_notifications.py::test_separate_app_processes_share_one_cooldown_slot`
+- `tests/test_vr_overlay.py::test_config_frame_switches_mode_and_persists`
+- `tests/test_vr_overlay.py::test_scroll_events_push_the_grabbed_panel[down-up]`
+- `tests/test_vr_overlay.py::test_scroll_events_push_the_grabbed_panel[grip_down-grip_up]`
+- `tests/test_vr_overlay.py::test_horizontal_scroll_scales_the_grabbed_panel[down-up]`
+- `tests/test_vr_overlay.py::test_horizontal_scroll_scales_the_grabbed_panel[grip_down-grip_up]`
+- `tests/test_window_audio_linux.py::test_process_recorder_linux_reads_parec_stream`
+
+The one frontend failure seen when Node is not on PATH is the existing `.githooks/pre-commit` integration test (`exec: node: not found`). Putting the workspace Node directory on PATH makes all 1086 frontend tests pass.
+
+## Not verified (must be tested with the user's own keys)
+
+- **No real Qwen or DeepSeek API call was made** in this task; keys were not requested or read. The implemented URL, headers, session.update and event handling follow the official docs checked 2026-12-15 and the author's Yakutan reference, but live account permissions, billing, region/WorkspaceId, rate limits and exact server responses remain to be confirmed on first run.
+- No real microphone/system-audio capture was run through the new provider (audio-device access intentionally untouched).
+- No real VRChat session was run; translation latency under VRChat noise, draft churn, and cost per hour are not measured.
+- No live browser click-through against the running backend was done. UI was exercised via jsdom tests, static Edge preview, and backend contract tests; the next step is opening the built app and entering the two API keys/Workspace ID in Settings.
+- The built executable is unsigned; Windows SmartScreen may warn as with any unsigned local build. Do not distribute binaries/keys publicly.

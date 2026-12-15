@@ -6,6 +6,7 @@
         const setup = options.setup;
         if (!runtime) throw new TypeError('SettingsSave.create requires SettingsRuntime');
         if (!setup) throw new TypeError('SettingsSave.create requires SettingsSetup');
+        const policy = options.policy || root.SettingsPolicy || null;
         const t = typeof options.t === 'function' ? options.t : (key) => key;
         const localizeBackendMessage = typeof options.localizeBackendMessage === 'function'
             ? options.localizeBackendMessage
@@ -36,17 +37,52 @@
             call('setError', message || '');
         }
 
+        function normalizeQwenConfig(raw) {
+            if (policy && typeof policy.normalizeQwenConfig === 'function') {
+                return policy.normalizeQwenConfig(raw);
+            }
+            const source = raw && typeof raw === 'object' ? raw : {};
+            const region = String(source.region || '').trim().toLowerCase() === 'ap-southeast-1'
+                ? 'ap-southeast-1'
+                : 'cn-beijing';
+            return {
+                workspaceId: String(source.workspaceId ?? source.workspace_id ?? '').trim(),
+                region,
+                deepseekApiKey: String(source.deepseekApiKey ?? source.deepseek_api_key ?? '').trim(),
+                deepseekModel: String(source.deepseekModel ?? source.deepseek_model ?? '').trim()
+                    || 'deepseek-flash',
+                deepseekBaseUrl: String(source.deepseekBaseUrl ?? source.deepseek_base_url ?? '')
+                    .trim().replace(/\/+$/, '') || 'https://api.deepseek.com',
+                model: String(source.model ?? '').trim() || 'qwen3-asr-flash-realtime',
+            };
+        }
+
+        function qwenBackendErrorKey(message) {
+            if (message === 'QWEN_WORKSPACE_REQUIRED') return 'qwen_workspace_required';
+            if (message === 'DEEPSEEK_KEY_REQUIRED') return 'qwen_deepseek_key_required';
+            return '';
+        }
+
         async function handleSubmit(event) {
             if (event) event.preventDefault();
             runtime.applyBundledCjkFontDraft();
             const draft = getDraft() || {};
             const provider = draft.provider || 'soniox';
             const region = draft.region || null;
-            const mode = draft.mode === 'relay' ? 'relay' : 'direct';
+            // Qwen is direct-only: it never uses the hosted relay.
+            const mode = provider === 'qwen' ? 'direct' : (draft.mode === 'relay' ? 'relay' : 'direct');
             const settings = loadProviderSettings();
             const previousProviderKey = settings.keys && settings.keys[provider]
                 ? String(settings.keys[provider])
                 : '';
+            const previousQwenConfig = settings.qwenConfig && typeof settings.qwenConfig === 'object'
+                ? { ...settings.qwenConfig }
+                : null;
+            let qwenConfig = null;
+            if (provider === 'qwen') {
+                qwenConfig = normalizeQwenConfig(draft.qwenConfig || settings.qwenConfig);
+                settings.qwenConfig = { ...qwenConfig };
+            }
             settings.providerOverride = provider;
             if (provider === 'local' && draft.localConfig) {
                 settings.localConfig = { ...(settings.localConfig || {}), ...draft.localConfig };
@@ -127,6 +163,8 @@
                 previousProviderKey,
                 apiKey: String(draft.apiKey || '').trim(),
                 localConfig: effectiveLocalConfig,
+                qwenConfig,
+                previousQwenConfig,
             });
         }
 
@@ -188,6 +226,8 @@
             previousProviderKey,
             apiKey,
             localConfig,
+            qwenConfig = null,
+            previousQwenConfig = null,
         }) {
             if (apiKey) {
                 settings.keys[provider] = apiKey;
@@ -199,6 +239,19 @@
             if (provider !== 'local' && !hasOverride && !envKeyPresent[provider]) {
                 setError(t('api_key_required'));
                 return { status: 'api_key_required', mode: 'direct', provider };
+            }
+
+            if (provider === 'qwen') {
+                const config = qwenConfig || normalizeQwenConfig(settings.qwenConfig);
+                if (!config.workspaceId) {
+                    setError(t('qwen_workspace_required'));
+                    return { status: 'qwen_workspace_required', mode: 'direct', provider };
+                }
+                const backendQwen = state().backendQwenConfig || {};
+                if (!config.deepseekApiKey && !backendQwen.deepseek_key_present) {
+                    setError(t('qwen_deepseek_key_required'));
+                    return { status: 'qwen_deepseek_key_required', mode: 'direct', provider };
+                }
             }
 
             saveProviderSettings(settings);
@@ -234,6 +287,7 @@
                 model,
                 apiKeyToPush,
                 previousKey: previousProviderKey,
+                ...(provider === 'qwen' ? { qwenConfig, previousQwenConfig } : {}),
             })) {
                 setSaving(false);
                 call('finishHotSettingsSave');
@@ -245,11 +299,15 @@
                 region,
                 model,
                 mode: 'direct',
+                ...(provider === 'qwen' ? { qwenConfig } : {}),
             });
             setSaving(false);
             if (!result.ok) {
                 const message = result.data && result.data.message;
-                setError(localizeBackendMessage(message || t('validation_api_key')));
+                const qwenKey = provider === 'qwen' ? qwenBackendErrorKey(message) : '';
+                setError(qwenKey
+                    ? t(qwenKey)
+                    : localizeBackendMessage(message || t('validation_api_key')));
                 return { status: 'setup_error', mode: 'direct', provider };
             }
             if (result.data && result.data.setup_required) {

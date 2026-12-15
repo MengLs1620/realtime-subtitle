@@ -756,7 +756,7 @@ class WebServer:
             "offline_mode": bool(getattr(self, "offline_mode", False)),
             "recognition_paused": bool(getattr(self.session, "is_paused", False)),
             "provider": provider,
-            "providers": ["soniox", "gemini", "local"],
+            "providers": ["soniox", "gemini", "local", "qwen"],
             "capabilities": capabilities,
             "languages": get_language_codes_ordered(provider),
             "lock_manual_controls": bool(LOCK_MANUAL_CONTROLS),
@@ -789,6 +789,7 @@ class WebServer:
             ),
             "soniox_region": config.SONIOX_REGION,
             "soniox_custom_url": bool(config.SONIOX_CUSTOM_URL),
+            "qwen_config": self._qwen_config_payload(),
             "provider_models": self._provider_models_payload(),
             # Subtitle-server relay (hosted mode) availability. The server URL is
             # read only from .env and is never editable in the UI.
@@ -878,6 +879,7 @@ class WebServer:
                     "soniox": manager.env_key_present("soniox"),
                     "gemini": manager.env_key_present("gemini"),
                     "local": True,
+                    "qwen": manager.env_key_present("qwen"),
                 },
                 "mode": manager.mode,
                 "logged_in": bool(manager.relay_token),
@@ -890,7 +892,7 @@ class WebServer:
                 "boot_id": "",
                 "setup_required": False,
                 "key_source": "env",
-                "env_key_present": {"soniox": False, "gemini": False, "local": True},
+                "env_key_present": {"soniox": False, "gemini": False, "local": True, "qwen": bool(config.DASHSCOPE_API_KEY)},
                 "mode": "direct",
                 "logged_in": False,
                 "translation_mode": str(getattr(self.session, "translation", None) or TRANSLATION_MODE),
@@ -953,7 +955,7 @@ class WebServer:
             return web.json_response({"status": "error", "message": "Invalid payload"}, status=400)
 
         provider = str(payload.get("provider") or "").strip().lower()
-        if provider not in ("soniox", "gemini", "local"):
+        if provider not in ("soniox", "gemini", "local", "qwen"):
             return web.json_response({"status": "error", "message": "Invalid provider"}, status=400)
 
         offline = getattr(self, "offline_mode", False) or payload.get("offline_mode") is True
@@ -1003,6 +1005,30 @@ class WebServer:
             except (ValueError, TypeError) as error:
                 return web.json_response({"status": "error", "message": str(error)}, status=400)
 
+        qwen_config = None
+        if provider == "qwen":
+            raw_qwen_config = payload.get("qwen_config")
+            if raw_qwen_config is not None and not isinstance(raw_qwen_config, dict):
+                return web.json_response(
+                    {"status": "error", "message": "Invalid qwen_config"}, status=400
+                )
+            qwen_config = dict(raw_qwen_config or {})
+            workspace = str(qwen_config.get("workspace_id") or config.QWEN_REALTIME_WORKSPACE_ID or "").strip()
+            if not workspace:
+                return web.json_response(
+                    {"status": "error", "message": "QWEN_WORKSPACE_REQUIRED"}, status=400
+                )
+            deepseek_key_present = bool(str(qwen_config.get("deepseek_api_key") or "").strip())
+            if not deepseek_key_present:
+                try:
+                    deepseek_key_present = bool(config.get_llm_api_keys())
+                except Exception:
+                    deepseek_key_present = False
+            if not deepseek_key_present:
+                return web.json_response(
+                    {"status": "error", "message": "DEEPSEEK_KEY_REQUIRED"}, status=400
+                )
+
         if "sleep_on_silence" in payload:
             if not isinstance(payload.get("sleep_on_silence"), bool):
                 return web.json_response(
@@ -1015,7 +1041,9 @@ class WebServer:
         mode = str(payload.get("mode") or "").strip().lower()
         if mode not in ("direct", "relay"):
             mode = "direct"
-        if provider == "local" and not config.RELAY_AVAILABLE:
+        if provider == "qwen":
+            mode = "direct"
+        elif provider == "local" and not config.RELAY_AVAILABLE:
             mode = "direct"
 
         # Soniox regional endpoint (us | eu | jp); ignored for other providers.
@@ -1099,6 +1127,7 @@ class WebServer:
             provider, mode="direct", api_key=api_key, use_env=(api_key is None),
             soniox_region=soniox_region,
             model=model,
+            qwen_config=qwen_config,
             start_paused=payload.get("start_paused") is True,
         )
         if offline and not result.get("error"):
@@ -1139,6 +1168,18 @@ class WebServer:
             for provider in ("soniox", "gemini")
         }
 
+    @staticmethod
+    def _qwen_config_payload():
+        """Non-secret Qwen/DeepSeek settings for the local settings form."""
+        return {
+            "workspace_id": config.QWEN_REALTIME_WORKSPACE_ID,
+            "region": config.QWEN_REALTIME_REGION,
+            "model": config.QWEN_REALTIME_MODEL,
+            "deepseek_model": config.LLM_MODEL,
+            "deepseek_base_url": config.LLM_BASE_URL or "https://api.deepseek.com",
+            "deepseek_key_present": bool(config.get_llm_api_keys()),
+        }
+
     async def use_env_handler(self, request):
         """从环境变量读取 key（清除内存 override 并热切换）。"""
         manager = self.provider_manager
@@ -1161,7 +1202,7 @@ class WebServer:
             payload = {}
 
         provider = str((payload or {}).get("provider") or config.TRANSLATION_PROVIDER).strip().lower()
-        if provider not in ("soniox", "gemini", "local"):
+        if provider not in ("soniox", "gemini", "local", "qwen"):
             return web.json_response({"status": "error", "message": "Invalid provider"}, status=400)
 
         soniox_region = str((payload or {}).get("soniox_region") or "").strip().lower() or None
@@ -1185,7 +1226,7 @@ class WebServer:
         provider: str, api_key: str, *, soniox_region: str | None = None
     ) -> tuple[bool, str | None]:
         try:
-            if provider == "local":
+            if provider in ("local", "qwen"):
                 return True, None
             if provider == "gemini":
                 from realtime_subtitle.core.gemini_key_setup import validate_gemini_api_key
@@ -2479,12 +2520,14 @@ class WebServer:
         # mode has no equivalent in the other providers.
         requested_provider = str((payload or {}).get("provider") or "").strip().lower()
         if (
-            requested_provider in ("soniox", "gemini", "local")
+            requested_provider in ("soniox", "gemini", "local", "qwen")
             and requested_provider != config.TRANSLATION_PROVIDER
         ):
             if mode not in ("off", "fast", "accurate", "hybrid"):
                 return web.json_response({"status": "error", "message": "Invalid translation mode"}, status=400)
-            if requested_provider != "local" and mode == "off":
+            if requested_provider == "qwen":
+                mode = "off" if mode == "off" else "accurate"
+            elif requested_provider != "local" and mode == "off":
                 mode = "hybrid"
             if self.provider_manager is not None:
                 self.provider_manager.ui_translation_mode = mode

@@ -39,6 +39,7 @@
         let initialSnapshot = null;
         let relayPricing = null;
         let sonioxRegionPicker = null;
+        let qwenRegionPicker = null;
         let providerModelPicker = null;
         // Provider whose models providerModelPicker currently lists.
         let providerModelPickerProvider = null;
@@ -133,6 +134,7 @@
         function getProviderDisplayName(provider) {
             if (provider === 'gemini') return t('provider_gemini');
             if (provider === 'local') return t('provider_local');
+            if (provider === 'qwen') return t('provider_qwen');
             return t('provider_soniox');
         }
 
@@ -217,6 +219,103 @@
             }
         }
 
+        function getEffectiveQwenConfig() {
+            return policy.resolveQwenConfig(
+                loadProviderSettings().qwenConfig,
+                state().backendQwenConfig,
+            );
+        }
+
+        function getSelectedQwenRegion() {
+            if (qwenRegionPicker && qwenRegionPicker.value) {
+                return policy.normalizeQwenRegion(qwenRegionPicker.value);
+            }
+            return getEffectiveQwenConfig().region;
+        }
+
+        function renderQwenRegionPicker(selectedRegion) {
+            if (!elements.qwenRegionPickerHost) return;
+            elements.qwenRegionPickerHost.innerHTML = '';
+            const value = policy.normalizeQwenRegion(selectedRegion);
+            const selectOptions = policy.QWEN_REGIONS.map((region) => ({
+                value: region,
+                label: t(`qwen_region_${region.replace(/-/g, '_')}`),
+            }));
+            qwenRegionPicker = buildCustomSelect(selectOptions, {
+                value,
+                onChange: () => { updateQwenHints(); },
+            });
+            elements.qwenRegionPickerHost.appendChild(qwenRegionPicker);
+        }
+
+        function deepseekKeyConfigured() {
+            const backend = state().backendQwenConfig;
+            return !!(backend && typeof backend === 'object' && backend.deepseek_key_present);
+        }
+
+        function updateQwenHints() {
+            const workspace = elements.qwenWorkspaceId
+                ? String(elements.qwenWorkspaceId.value || '').trim()
+                : '';
+            if (elements.qwenWorkspaceHint) {
+                const missing = !workspace;
+                elements.qwenWorkspaceHint.textContent = t(missing
+                    ? 'qwen_workspace_hint_missing'
+                    : 'qwen_workspace_hint');
+                elements.qwenWorkspaceHint.classList.toggle('field-hint-warn', missing);
+            }
+            const enteredKey = elements.qwenDeepseekKey
+                ? String(elements.qwenDeepseekKey.value || '').trim()
+                : '';
+            if (elements.qwenDeepseekKeyHint) {
+                const missing = !enteredKey && !deepseekKeyConfigured();
+                elements.qwenDeepseekKeyHint.textContent = t(missing
+                    ? 'qwen_deepseek_key_hint_missing'
+                    : (enteredKey ? 'qwen_deepseek_key_hint' : 'qwen_deepseek_key_hint_env'));
+                elements.qwenDeepseekKeyHint.classList.toggle('field-hint-warn', missing);
+            }
+            if (elements.qwenDeepseekKey) {
+                elements.qwenDeepseekKey.placeholder = deepseekKeyConfigured()
+                    ? t('qwen_deepseek_key_placeholder_env')
+                    : t('qwen_deepseek_key_placeholder');
+            }
+        }
+
+        function updateQwenSection(provider) {
+            const qwen = provider === 'qwen';
+            if (elements.qwenSection) elements.qwenSection.hidden = !qwen;
+            if (!qwen) return;
+            const effective = getEffectiveQwenConfig();
+            if (elements.qwenWorkspaceId) elements.qwenWorkspaceId.value = effective.workspaceId;
+            if (elements.qwenDeepseekKey) elements.qwenDeepseekKey.value = effective.deepseekApiKey;
+            if (elements.qwenDeepseekModel) elements.qwenDeepseekModel.value = effective.deepseekModel;
+            if (elements.qwenDeepseekBaseUrl) {
+                elements.qwenDeepseekBaseUrl.value = effective.deepseekBaseUrl;
+            }
+            renderQwenRegionPicker(effective.region);
+            updateQwenHints();
+        }
+
+        function readQwenDraft() {
+            const effective = getEffectiveQwenConfig();
+            return {
+                workspaceId: elements.qwenWorkspaceId
+                    ? String(elements.qwenWorkspaceId.value || '').trim()
+                    : '',
+                region: getSelectedQwenRegion(),
+                deepseekApiKey: elements.qwenDeepseekKey
+                    ? String(elements.qwenDeepseekKey.value || '').trim()
+                    : '',
+                deepseekModel: (elements.qwenDeepseekModel
+                    && String(elements.qwenDeepseekModel.value || '').trim())
+                    || policy.QWEN_DEFAULT_DEEPSEEK_MODEL,
+                deepseekBaseUrl: (elements.qwenDeepseekBaseUrl
+                    && String(elements.qwenDeepseekBaseUrl.value || '').trim())
+                    || policy.QWEN_DEFAULT_DEEPSEEK_BASE_URL,
+                model: effective.model || policy.QWEN_DEFAULT_MODEL,
+            };
+        }
+
         function getDesiredProviderModel(provider) {
             const providerModels = state().providerModels;
             return policy.savedProviderModel(loadProviderSettings(), provider, providerModels)
@@ -273,8 +372,11 @@
             const current = state();
             const override = settings.keys && settings.keys[provider];
             const providerName = getProviderDisplayName(provider);
+            // For qwen the shared key field holds the DashScope (Qwen) key;
+            // the DeepSeek key lives in the qwen section below.
+            const keyProviderName = provider === 'qwen' ? t('qwen_dashscope_name') : providerName;
             if (elements.apiKeyLabel) {
-                elements.apiKeyLabel.textContent = `${providerName} ${t('api_key')}`;
+                elements.apiKeyLabel.textContent = `${keyProviderName} ${t('api_key')}`;
             }
             if (elements.apiKeyInput) {
                 elements.apiKeyInput.value = override || '';
@@ -282,11 +384,11 @@
                     elements.apiKeyInput.placeholder = '';
                 } else if (current.envKeyPresent && current.envKeyPresent[provider]) {
                     elements.apiKeyInput.placeholder = t('api_key_placeholder_env_configured', {
-                        provider: providerName,
+                        provider: keyProviderName,
                     });
                 } else {
                     elements.apiKeyInput.placeholder = t('api_key_placeholder_env_missing', {
-                        provider: providerName,
+                        provider: keyProviderName,
                     });
                 }
             }
@@ -671,6 +773,8 @@
         }
 
         function getMode() {
+            // Qwen is direct-only: it cannot use the hosted relay.
+            if (getSelectedProvider() === 'qwen') return 'direct';
             const current = state();
             if (!current.relayAvailable) return 'direct';
             if (elements.form) {
@@ -721,17 +825,28 @@
                     }
                 }
             }
+            if (provider === 'qwen') {
+                draft.qwenConfig = readQwenDraft();
+            }
             return draft;
         }
 
         function applyModeVisibility(mode) {
             const current = state();
             if (elements.localInferenceBackend) elements.localInferenceBackend.disabled = !!current.offlineMode;
-            const local = getSelectedProvider() === 'local';
+            const provider = getSelectedProvider();
+            const local = provider === 'local';
+            const qwen = provider === 'qwen';
+            // Qwen is direct-only, so its mode is always direct whatever radio
+            // was last selected for the other providers.
+            const effectiveMode = qwen ? 'direct' : mode;
             // Local recognition runs in both modes; hosted mode adds the hosted
             // LLM and the account, so the switch stays visible for it too.
-            if (elements.modeSection) elements.modeSection.hidden = !current.relayAvailable || !!current.offlineMode;
-            const relay = mode === 'relay';
+            // Qwen has no mode to choose, so hide the switch entirely.
+            if (elements.modeSection) {
+                elements.modeSection.hidden = qwen || !current.relayAvailable || !!current.offlineMode;
+            }
+            const relay = effectiveMode === 'relay';
             if (elements.accountSection) elements.accountSection.hidden = !relay;
             if (elements.apiKeySection) elements.apiKeySection.hidden = relay || local;
             if (elements.localInferenceSection) elements.localInferenceSection.hidden = !local;
@@ -755,6 +870,7 @@
                     ? String(draft.apiKey || '').trim()
                     : '',
                 localConfig: null,
+                qwenConfig: null,
             };
             if (draft.provider === 'local' && draft.localConfig) {
                 snapshot.localConfig = {
@@ -768,6 +884,9 @@
                     server_url: draft.localConfig.server_url || '',
                     remote_timeout_seconds: draft.localConfig.remote_timeout_seconds ?? null,
                 };
+            }
+            if (draft.provider === 'qwen' && draft.qwenConfig) {
+                snapshot.qwenConfig = { ...draft.qwenConfig };
             }
             return snapshot;
         }
@@ -784,6 +903,17 @@
                 && a.incremental_max_update_interval === b.incremental_max_update_interval
                 && a.server_url === b.server_url
                 && a.remote_timeout_seconds === b.remote_timeout_seconds;
+        }
+
+        function qwenConfigEquals(a, b) {
+            if (!a && !b) return true;
+            if (!a || !b) return false;
+            return a.workspaceId === b.workspaceId
+                && a.region === b.region
+                && a.deepseekApiKey === b.deepseekApiKey
+                && a.deepseekModel === b.deepseekModel
+                && a.deepseekBaseUrl === b.deepseekBaseUrl
+                && a.model === b.model;
         }
 
         function isOpen() {
@@ -808,6 +938,7 @@
                 || current.model !== initialSnapshot.model
                 || current.apiKey !== initialSnapshot.apiKey
                 || !localConfigEquals(current.localConfig, initialSnapshot.localConfig)
+                || !qwenConfigEquals(current.qwenConfig, initialSnapshot.qwenConfig)
             ) {
                 return true;
             }
@@ -828,6 +959,7 @@
             updateApiKeyField(provider);
             updateSonioxRegion(provider);
             updateProviderModel(provider);
+            updateQwenSection(provider);
             applyModeVisibility(mode);
             call('renderOutputDevicePicker');
             call('renderMicrophoneDevicePicker');
@@ -867,6 +999,7 @@
             setText('providerSonioxLabel', 'provider_soniox');
             setText('providerGeminiLabel', 'provider_gemini');
             setText('providerLocalLabel', 'provider_local');
+            setText('providerQwenLabel', 'provider_qwen');
             updateProviderAvailability();
             setText('localInferenceLabel', 'local_models');
             setText('localInferenceBackendLabel', 'local_inference_backend');
@@ -891,6 +1024,25 @@
                 renderTimingSlider(slider, output, mark);
             }
             setText('sonioxRegionLabel', 'soniox_region');
+            setText('qwenSectionLabel', 'qwen_section');
+            setText('qwenIntroHint', 'qwen_intro_hint');
+            setText('qwenWorkspaceLabel', 'qwen_workspace_id');
+            setText('qwenRegionLabel', 'qwen_region');
+            setText('qwenDeepseekKeyLabel', 'qwen_deepseek_api_key');
+            setText('qwenDeepseekModelLabel', 'qwen_deepseek_model');
+            setText('qwenDeepseekBaseUrlLabel', 'qwen_deepseek_base_url');
+            setText('qwenAdvancedLabel', 'qwen_advanced');
+            setText('qwenHint', 'qwen_hint');
+            if (elements.qwenWorkspaceId) {
+                elements.qwenWorkspaceId.placeholder = t('qwen_workspace_placeholder');
+            }
+            if (elements.qwenDeepseekModel) {
+                elements.qwenDeepseekModel.placeholder = policy.QWEN_DEFAULT_DEEPSEEK_MODEL;
+            }
+            if (elements.qwenDeepseekBaseUrl) {
+                elements.qwenDeepseekBaseUrl.placeholder = policy.QWEN_DEFAULT_DEEPSEEK_BASE_URL;
+            }
+            updateQwenSection(getSelectedProvider());
             setText('providerModelLabel', 'provider_model');
             setText('microphoneDeviceLabel', 'microphone_device');
             setText('outputDeviceLabel', 'output_device');
@@ -990,6 +1142,7 @@
             updateApiKeyField(provider);
             updateSonioxRegion(provider);
             updateProviderModel(provider);
+            updateQwenSection(provider);
             applyModeVisibility(getMode());
             call('renderRuntimeSettingsPickers');
             call('renderTranslationModePicker');
@@ -1139,6 +1292,9 @@
                     renderTimingSlider(slider, output, mark);
                 });
             }
+            for (const field of [elements.qwenWorkspaceId, elements.qwenDeepseekKey]) {
+                bind(field, 'input', () => updateQwenHints());
+            }
             return true;
         }
 
@@ -1156,6 +1312,7 @@
                 relayPricing,
                 selectedProvider: getSelectedProvider(),
                 selectedRegion: getSelectedSonioxRegion(),
+                selectedQwenRegion: getSelectedQwenRegion(),
                 selectedModel: getSelectedProviderModel(getSelectedProvider()),
                 mode: getMode(),
             };
@@ -1176,6 +1333,7 @@
             getProviderDescription,
             getSelectedProvider,
             getSelectedSonioxRegion,
+            getSelectedQwenRegion,
             getSelectedProviderModel,
             hasUnsavedChanges,
             hide,
@@ -1186,6 +1344,7 @@
             open,
             populate,
             renderSonioxRegionPicker,
+            renderQwenRegionPicker,
             refreshProviderFields,
             setError,
             setMode,
@@ -1193,6 +1352,7 @@
             setSaving,
             updateApiKeyField,
             updateButtonVisibility,
+            updateQwenSection,
             updateProviderFields,
             updateSonioxRegion,
             updateProviderModel,

@@ -125,6 +125,14 @@ const providerDescription = document.getElementById('providerDescription');
 const apiKeyGetLink = document.getElementById('apiKeyGetLink');
 const sonioxRegionSection = document.getElementById('sonioxRegionSection');
 const sonioxRegionPickerHost = document.getElementById('sonioxRegionPicker');
+const qwenSection = document.getElementById('qwenSection');
+const qwenRegionPickerHost = document.getElementById('qwenRegionPicker');
+const qwenWorkspaceId = document.getElementById('qwenWorkspaceId');
+const qwenDeepseekKey = document.getElementById('qwenDeepseekKey');
+const qwenDeepseekModel = document.getElementById('qwenDeepseekModel');
+const qwenDeepseekBaseUrl = document.getElementById('qwenDeepseekBaseUrl');
+const qwenWorkspaceHint = document.getElementById('qwenWorkspaceHint');
+const qwenDeepseekKeyHint = document.getElementById('qwenDeepseekKeyHint');
 const microphoneDeviceSection = document.getElementById('microphoneDeviceSection');
 const microphoneDevicePickerHost = document.getElementById('microphoneDevicePicker');
 const microphoneDeviceHint = document.getElementById('microphoneDeviceHint');
@@ -211,9 +219,12 @@ const BUNDLED_CJK_FONT_STORAGE_KEY = 'useBundledCjkFont';
 
 let backendBootId = '';
 let setupRequired = false;
-let envKeyPresent = { soniox: false, gemini: false };
+let envKeyPresent = { soniox: false, gemini: false, qwen: false };
 let backendKeySource = 'env';
 let backendSonioxRegion = 'us';
+// Non-secret Qwen/DeepSeek defaults from GET /ui-config qwen_config:
+// { workspace_id, region, model, deepseek_model, deepseek_base_url, deepseek_key_present }.
+let backendQwenConfig = {};
 // True when the backend pins a custom Soniox endpoint; region is not selectable.
 let backendSonioxCustomUrl = false;
 // Recognition model per provider from /ui-config:
@@ -272,6 +283,7 @@ const settingsPorts = {
     getConnectionMode: () => offlineMode ? 'direct' : SettingsPolicy.resolveConnectionMode({
         relayAvailable,
         serverSettings: settingsStore.loadServerSettings(),
+        providerSettings: settingsStore.loadProviderSettings(),
     }),
     loadProviderSettings: () => {
         const saved = settingsStore.loadProviderSettings();
@@ -533,6 +545,7 @@ const translationModeController = TranslationModeController.create({
         lockManualControls, offlineMode,
         offlineTranslationAvailable: !!offlineModels.translation,
         connectionMode: settingsPorts.getConnectionMode(),
+        selectedProvider: settingsPorts.getSelectedProvider(),
     }),
     actions: {
         enforceTranslateSegmentMode: segmentModeController.enforceTranslateMode,
@@ -1293,6 +1306,7 @@ const settingsSetup = SettingsSetup.create({
         providerModels,
         backendKeySource,
         pushedOverrideBootId,
+        backendQwenConfig,
         uiTranslationMode,
         lockManualControls,
         providerSettings: settingsPorts.loadProviderSettings(),
@@ -1488,6 +1502,7 @@ function updateUiConfigState(patch) {
             case 'backendKeySource': backendKeySource = value; break;
             case 'backendSonioxRegion': backendSonioxRegion = value; break;
             case 'backendSonioxCustomUrl': backendSonioxCustomUrl = value; break;
+            case 'backendQwenConfig': backendQwenConfig = value; break;
             case 'providerModels': providerModels = value; break;
             case 'relayAvailable': relayAvailable = value; break;
             case 'relayServerUrl': relayServerUrl = value; break;
@@ -1624,6 +1639,7 @@ const settingsPanelController = SettingsPanel.create({
         translationProvider,
         backendSonioxRegion,
         backendSonioxCustomUrl,
+        backendQwenConfig,
         providerModels,
         envKeyPresent,
         setupRequired,
@@ -1685,6 +1701,14 @@ const settingsPanelController = SettingsPanel.create({
         apiKeyGetLink,
         sonioxRegionSection,
         sonioxRegionPickerHost,
+        qwenSection,
+        qwenRegionPickerHost,
+        qwenWorkspaceId,
+        qwenDeepseekKey,
+        qwenDeepseekModel,
+        qwenDeepseekBaseUrl,
+        qwenWorkspaceHint,
+        qwenDeepseekKeyHint,
         providerModelSection: document.getElementById('providerModelSection'),
         providerModelPickerHost: document.getElementById('providerModelPicker'),
         modeSection: document.getElementById('modeSection'),
@@ -1911,10 +1935,11 @@ const settingsFlowController = SettingsFlowController.create({
 const settingsSaveController = SettingsSave.create({
     runtime: settingsRuntime,
     setup: settingsSetup,
+    policy: SettingsPolicy,
     t,
     localizeBackendMessage,
     getDraft: settingsPanelController.getDraft,
-    getState: () => ({ envKeyPresent }),
+    getState: () => ({ envKeyPresent, backendQwenConfig }),
     loadProviderSettings: settingsPorts.loadProviderSettings,
     saveProviderSettings: settingsPorts.saveProviderSettings,
     loadServerSettings: settingsPorts.loadServerSettings,
@@ -2027,6 +2052,7 @@ const hostedMode = HostedMode.create({
     document,
     t,
     loadServerSettings: settingsPorts.loadServerSettings,
+    loadProviderSettings: settingsPorts.loadProviderSettings,
     saveServerSettings: settingsPorts.saveServerSettings,
     getState: () => ({
         offlineMode,

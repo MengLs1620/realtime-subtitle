@@ -416,3 +416,200 @@ describe('SettingsSave relay mode', () => {
         expect(page.actions.clearSubtitleState).not.toHaveBeenCalled();
     });
 });
+
+describe('SettingsSave Qwen + DeepSeek direct provider', () => {
+    const qwenDraftConfig = {
+        workspaceId: 'ws 1',
+        region: 'ap-southeast-1',
+        deepseekApiKey: ' ds-key ',
+        deepseekModel: 'deepseek-chat',
+        deepseekBaseUrl: 'https://ds.example/v1/',
+        model: 'qwen3-asr-flash-realtime',
+    };
+    const normalizedQwenConfig = {
+        workspaceId: 'ws 1',
+        region: 'ap-southeast-1',
+        deepseekApiKey: 'ds-key',
+        deepseekModel: 'deepseek-chat',
+        deepseekBaseUrl: 'https://ds.example/v1',
+        model: 'qwen3-asr-flash-realtime',
+    };
+    const backendQwen = {
+        workspace_id: 'ws-env',
+        region: 'cn-beijing',
+        model: 'qwen3-asr-flash-realtime',
+        deepseek_model: 'deepseek-flash',
+        deepseek_base_url: 'https://api.deepseek.com',
+        deepseek_key_present: true,
+    };
+
+    it('persists qwenConfig + the DashScope key and pushes qwen_config in direct mode', async () => {
+        // Even a stale relay draft must not send qwen through the hosted path.
+        const page = setup({
+            draft: {
+                provider: 'qwen',
+                apiKey: ' dash-key ',
+                mode: 'relay',
+                region: null,
+                model: null,
+                qwenConfig: qwenDraftConfig,
+            },
+            state: {
+                envKeyPresent: { soniox: false, gemini: false, qwen: false },
+                backendQwenConfig: backendQwen,
+            },
+            providerSettings: { providerOverride: null, keys: {}, qwenConfig: null },
+        });
+
+        await expect(page.controller.handleSubmit()).resolves.toEqual({
+            status: 'saved', mode: 'direct', provider: 'qwen',
+        });
+
+        const saved = page.getProviderSettings();
+        expect(saved.providerOverride).toBe('qwen');
+        expect(saved.keys).toEqual({ qwen: 'dash-key' });
+        expect(saved.qwenConfig).toEqual(normalizedQwenConfig);
+        expect(page.getServerSettings()).toMatchObject({ mode: 'direct', modeChosen: true });
+        expect(page.setup.directNeedsSetup).toHaveBeenCalledWith({
+            provider: 'qwen',
+            region: null,
+            model: null,
+            apiKeyToPush: 'dash-key',
+            previousKey: '',
+            qwenConfig: normalizedQwenConfig,
+            previousQwenConfig: null,
+        });
+        expect(page.setup.push).toHaveBeenCalledWith('qwen', 'dash-key', {
+            silent: false,
+            region: null,
+            model: null,
+            mode: 'direct',
+            qwenConfig: normalizedQwenConfig,
+        });
+        expect(page.actions.hideSettingsPanel).toHaveBeenCalledOnce();
+        expect(page.actions.clearSubtitleState).toHaveBeenCalledOnce();
+    });
+
+    it('hands the previously saved qwenConfig to the setup decision', async () => {
+        const previousQwenConfig = {
+            workspaceId: 'ws-old',
+            region: 'cn-beijing',
+            deepseekApiKey: 'old-ds-key',
+            deepseekModel: 'deepseek-flash',
+            deepseekBaseUrl: 'https://api.deepseek.com',
+            model: 'qwen3-asr-flash-realtime',
+        };
+        const page = setup({
+            draft: {
+                provider: 'qwen',
+                apiKey: 'dash-key',
+                mode: 'direct',
+                qwenConfig: { ...normalizedQwenConfig, workspaceId: 'ws-new' },
+            },
+            state: {
+                envKeyPresent: { soniox: false, gemini: false, qwen: false },
+                backendQwenConfig: { ...backendQwen, workspace_id: 'ws-old' },
+            },
+            providerSettings: {
+                keys: { qwen: 'dash-key' },
+                qwenConfig: previousQwenConfig,
+            },
+        });
+
+        await expect(page.controller.handleSubmit()).resolves.toMatchObject({ status: 'saved' });
+
+        expect(page.setup.directNeedsSetup).toHaveBeenCalledWith(expect.objectContaining({
+            provider: 'qwen',
+            previousKey: 'dash-key',
+            qwenConfig: expect.objectContaining({ workspaceId: 'ws-new' }),
+            previousQwenConfig,
+        }));
+        expect(page.getProviderSettings().qwenConfig.workspaceId).toBe('ws-new');
+    });
+
+    it('blocks saving when the required workspace ID is empty', async () => {
+        const page = setup({
+            draft: {
+                provider: 'qwen',
+                apiKey: 'dash-key',
+                mode: 'direct',
+                qwenConfig: { ...qwenDraftConfig, workspaceId: '   ' },
+            },
+            state: {
+                envKeyPresent: { soniox: false, gemini: false, qwen: false },
+                backendQwenConfig: backendQwen,
+            },
+            providerSettings: { keys: {} },
+        });
+
+        await expect(page.controller.handleSubmit()).resolves.toEqual({
+            status: 'qwen_workspace_required', mode: 'direct', provider: 'qwen',
+        });
+        expect(page.actions.setError).toHaveBeenLastCalledWith('t:qwen_workspace_required');
+        expect(page.saveProviderSettings).not.toHaveBeenCalled();
+        expect(page.runtime.saveMicrophoneDeviceSelection).not.toHaveBeenCalled();
+        expect(page.setup.push).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['no input and backend reports no DeepSeek key', { deepseekApiKey: '' }, false, true],
+        ['blank input while backend reports a configured key', { deepseekApiKey: '' }, true, false],
+        ['typed DeepSeek key overrides a missing env key', { deepseekApiKey: 'ds-new' }, false, false],
+    ])('DeepSeek key validation: %s', async (_label, patch, keyPresent, blocked) => {
+        const page = setup({
+            draft: {
+                provider: 'qwen',
+                apiKey: 'dash-key',
+                mode: 'direct',
+                qwenConfig: { ...qwenDraftConfig, ...patch },
+            },
+            state: {
+                envKeyPresent: { soniox: false, gemini: false, qwen: false },
+                backendQwenConfig: { ...backendQwen, deepseek_key_present: keyPresent },
+            },
+            providerSettings: { keys: {} },
+        });
+
+        const result = await page.controller.handleSubmit();
+        if (blocked) {
+            expect(result).toEqual({
+                status: 'qwen_deepseek_key_required', mode: 'direct', provider: 'qwen',
+            });
+            expect(page.actions.setError).toHaveBeenLastCalledWith('t:qwen_deepseek_key_required');
+            expect(page.saveProviderSettings).not.toHaveBeenCalled();
+            expect(page.setup.push).not.toHaveBeenCalled();
+        } else {
+            expect(result).toMatchObject({ status: 'saved', mode: 'direct', provider: 'qwen' });
+            expect(page.setup.push).toHaveBeenCalledWith('qwen', 'dash-key', expect.objectContaining({
+                mode: 'direct',
+                qwenConfig: expect.objectContaining({ deepseekApiKey: patch.deepseekApiKey }),
+            }));
+        }
+    });
+
+    it.each([
+        ['QWEN_WORKSPACE_REQUIRED', 't:qwen_workspace_required'],
+        ['DEEPSEEK_KEY_REQUIRED', 't:qwen_deepseek_key_required'],
+    ])('maps backend %s to a friendly qwen error', async (code, expectedError) => {
+        const page = setup({
+            draft: {
+                provider: 'qwen',
+                apiKey: 'dash-key',
+                mode: 'direct',
+                qwenConfig: qwenDraftConfig,
+            },
+            state: {
+                envKeyPresent: { soniox: false, gemini: false, qwen: false },
+                backendQwenConfig: backendQwen,
+            },
+            providerSettings: { keys: {} },
+            setup: { push: vi.fn().mockResolvedValue({ ok: false, data: { message: code } }) },
+        });
+
+        await expect(page.controller.handleSubmit()).resolves.toMatchObject({
+            status: 'setup_error', mode: 'direct', provider: 'qwen',
+        });
+        expect(page.actions.setError).toHaveBeenLastCalledWith(expectedError);
+        expect(page.actions.hideSettingsPanel).not.toHaveBeenCalled();
+    });
+});

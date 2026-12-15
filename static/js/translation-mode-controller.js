@@ -3,6 +3,9 @@
 
     const LLM_REFINE_MODES = Object.freeze(['off', 'refine', 'translate']);
     const TRANSLATION_UI_MODES = Object.freeze(['fast', 'accurate', 'hybrid', 'off']);
+    // Qwen only offers DeepSeek streaming draft translation ("accurate" in the
+    // shared UI vocabulary) and off.
+    const QWEN_TRANSLATION_UI_MODES = Object.freeze(['accurate', 'off']);
     const DEFAULT_TRANSLATION_UI_MODE = 'hybrid';
     const TRANSLATION_UI_MODE_TO_LLM = Object.freeze({
         fast: 'off',
@@ -19,6 +22,11 @@
 
     function normalizeTranslationUiMode(mode) {
         return TRANSLATION_UI_MODES.includes(mode) ? mode : DEFAULT_TRANSLATION_UI_MODE;
+    }
+
+    // Legacy fast/hybrid picks collapse to accurate for Qwen; only off stays.
+    function normalizeQwenTranslationUiMode(mode) {
+        return String(mode || '').trim().toLowerCase() === 'off' ? 'off' : 'accurate';
     }
 
     function create(options = {}) {
@@ -74,6 +82,19 @@
         // Derived from the translation mode; never stored on its own.
         let llmRefineMode = TRANSLATION_UI_MODE_TO_LLM[translationUiMode];
         let translationModeSynced = false;
+        let activeProvider = '';
+
+        function selectedProvider() {
+            const runtime = getRuntimeState() || {};
+            const selected = typeof runtime.selectedProvider === 'string'
+                ? runtime.selectedProvider.trim().toLowerCase()
+                : '';
+            return selected || activeProvider;
+        }
+
+        function isQwenProvider() {
+            return selectedProvider() === 'qwen';
+        }
 
         function session() {
             const value = getSession();
@@ -161,15 +182,29 @@
                 forceUnavailable();
             }
 
-            const local = data.provider === 'local';
+            const provider = typeof data.provider === 'string'
+                ? data.provider.trim().toLowerCase()
+                : '';
+            if (provider) activeProvider = provider;
+            const local = provider === 'local';
+            const qwen = provider === 'qwen';
             const waitingForHosted = !data.offline_mode && data.hosted_reachable === false
                 && getRuntimeState().connectionMode !== 'direct';
             const backendOff = !data.offline_mode && data.translation_ui_mode === 'off';
-            translationUiMode = normalizeTranslationUiMode(data.offline_mode
-                ? data.translation_ui_mode
-                : (backendOff ? 'off' : (settingsStore.readTranslationUiMode() || DEFAULT_TRANSLATION_UI_MODE)));
-            if (!local && translationUiMode === 'off' && !backendOff) translationUiMode = 'fast';
-            if (local && !llmRefineAvailable && !waitingForHosted && !['fast', 'off'].includes(translationUiMode)) translationUiMode = 'fast';
+            const storedUiMode = settingsStore.readTranslationUiMode();
+            if (qwen) {
+                // Qwen has a single effective translation mode: non-off legacy
+                // values (fast/hybrid/null) normalise to accurate.
+                translationUiMode = data.offline_mode
+                    ? normalizeQwenTranslationUiMode(data.translation_ui_mode)
+                    : (backendOff ? 'off' : normalizeQwenTranslationUiMode(storedUiMode || 'accurate'));
+            } else {
+                translationUiMode = normalizeTranslationUiMode(data.offline_mode
+                    ? data.translation_ui_mode
+                    : (backendOff ? 'off' : (storedUiMode || DEFAULT_TRANSLATION_UI_MODE)));
+                if (!local && translationUiMode === 'off' && !backendOff) translationUiMode = 'fast';
+                if (local && !llmRefineAvailable && !waitingForHosted && !['fast', 'off'].includes(translationUiMode)) translationUiMode = 'fast';
+            }
             renderTranslationModePicker();
 
             const nextBootId = typeof data.boot_id === 'string' ? data.boot_id : '';
@@ -181,7 +216,14 @@
             }
 
             let syncPromise = null;
-            if ((llmRefineAvailable || local) && !waitingForHosted && !translationModeSynced) {
+            const qwenNormalizedLegacy = qwen && !data.offline_mode && !backendOff
+                && storedUiMode !== null && !QWEN_TRANSLATION_UI_MODES.includes(storedUiMode);
+            if (qwen) {
+                if (!waitingForHosted && (!translationModeSynced || qwenNormalizedLegacy)) {
+                    translationModeSynced = true;
+                    syncPromise = setTranslationUiMode(translationUiMode, { restartIfNeeded: true });
+                }
+            } else if ((llmRefineAvailable || local) && !waitingForHosted && !translationModeSynced) {
                 translationModeSynced = true;
                 syncPromise = setTranslationUiMode(translationUiMode, { restartIfNeeded: true });
             }
@@ -235,7 +277,7 @@
             fetchLlmRefineStatus,
             getAvailableTranslationModes: () => getRuntimeState().offlineMode
                 ? (getRuntimeState().offlineTranslationAvailable ? ['fast', 'off'] : ['off'])
-                : [...TRANSLATION_UI_MODES],
+                : (isQwenProvider() ? [...QWEN_TRANSLATION_UI_MODES] : [...TRANSLATION_UI_MODES]),
             getDebugState,
             getLlmRefineMode: () => llmRefineMode,
             getTranslationUiMode: () => translationUiMode,
@@ -249,10 +291,12 @@
     const api = {
         DEFAULT_TRANSLATION_UI_MODE,
         LLM_REFINE_MODES,
+        QWEN_TRANSLATION_UI_MODES,
         TRANSLATION_UI_MODES,
         TRANSLATION_UI_MODE_TO_LLM,
         create,
         normalizeLlmRefineMode,
+        normalizeQwenTranslationUiMode,
         normalizeTranslationUiMode,
     };
     root.TranslationModeController = api;

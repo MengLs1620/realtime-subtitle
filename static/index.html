@@ -8,6 +8,14 @@
     <meta http-equiv="Expires" content="0">
     <title>Realtime Subtitle</title>
     <link rel="stylesheet" href="styles.css">
+    <style>
+        /* Four providers do not fit one row in the 350px window: use 2×2. */
+        #providerFieldset { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        #qwenSection details { margin-top: 6px; }
+        #qwenSection summary { cursor: pointer; font-size: 13px; color: #4b5563; padding: 4px 0; }
+        body.dark-theme #qwenSection summary { color: #9ca3af; }
+        #qwenSection details .form-field { margin-top: 8px; }
+    </style>
 </head>
 <body>
     <div class="main-container">
@@ -174,6 +182,10 @@
                                 <input type="radio" name="provider" value="local" id="providerLocal">
                                 <span id="providerLocalLabel">Local</span>
                             </label>
+                            <label class="segmented-option">
+                                <input type="radio" name="provider" value="qwen" id="providerQwen">
+                                <span id="providerQwenLabel">Qwen + DeepSeek</span>
+                            </label>
                         </fieldset>
                         <p class="field-hint" id="providerDescription"></p>
                     </section>
@@ -209,6 +221,37 @@
                             <a id="apiKeyGetLink" href="#" target="_blank" rel="noopener noreferrer"></a>
                         </p>
                         <p class="field-hint" id="apiKeySourceHint"></p>
+                    </section>
+
+                    <section class="auth-section settings-item" id="qwenSection" hidden>
+                        <div class="settings-section-label" id="qwenSectionLabel">Qwen + DeepSeek</div>
+                        <p class="field-hint" id="qwenIntroHint">Qwen (Alibaba Cloud Model Studio / Bailian) handles realtime speech recognition; DeepSeek only translates the text and revises its draft as you speak. You need a Bailian API Key and a business workspace ID. Direct connection only.</p>
+                        <label class="form-field" for="qwenWorkspaceId">
+                            <span id="qwenWorkspaceLabel">Workspace ID</span>
+                            <input id="qwenWorkspaceId" name="qwenWorkspaceId" type="text" autocomplete="off" spellcheck="false">
+                        </label>
+                        <p class="field-hint" id="qwenWorkspaceHint"></p>
+                        <div class="form-field">
+                            <span id="qwenRegionLabel">Region</span>
+                            <div id="qwenRegionPicker"></div>
+                        </div>
+                        <label class="form-field" for="qwenDeepseekKey">
+                            <span id="qwenDeepseekKeyLabel">DeepSeek API Key</span>
+                            <input id="qwenDeepseekKey" name="qwenDeepseekKey" type="password" autocomplete="off" spellcheck="false">
+                        </label>
+                        <p class="field-hint" id="qwenDeepseekKeyHint"></p>
+                        <label class="form-field" for="qwenDeepseekModel">
+                            <span id="qwenDeepseekModelLabel">DeepSeek model</span>
+                            <input id="qwenDeepseekModel" name="qwenDeepseekModel" type="text" autocomplete="off" spellcheck="false" placeholder="deepseek-flash">
+                        </label>
+                        <details class="qwen-advanced">
+                            <summary id="qwenAdvancedLabel">Advanced</summary>
+                            <label class="form-field" for="qwenDeepseekBaseUrl">
+                                <span id="qwenDeepseekBaseUrlLabel">DeepSeek API Base URL</span>
+                                <input id="qwenDeepseekBaseUrl" name="qwenDeepseekBaseUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://api.deepseek.com">
+                            </label>
+                        </details>
+                        <p class="field-hint" id="qwenHint">DeepSeek translation turns off thinking mode automatically to reduce latency. Both keys are stored only in this browser on this computer.</p>
                     </section>
 
                     <section class="auth-section settings-item" id="localInferenceSection" hidden>

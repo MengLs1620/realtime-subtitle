@@ -284,4 +284,39 @@ describe('UiConfigController state mapping and action order', () => {
         expect(page.runtime.sonioxNoTranslationFactor).toBe(0.5);
         expect(page.actions.sessionCostReset).not.toHaveBeenCalled();
     });
+
+    it('maps qwen env key presence and the non-secret qwen_config defaults', () => {
+        const qwenConfig = {
+            workspace_id: 'ws-env',
+            region: 'ap-southeast-1',
+            model: 'qwen3-asr-flash-realtime',
+            deepseek_model: 'deepseek-chat',
+            deepseek_base_url: 'https://api.deepseek.com',
+            deepseek_key_present: true,
+        };
+        const page = createHarness();
+
+        page.controller.apply({
+            provider: 'qwen',
+            env_key_present: { soniox: false, gemini: false, qwen: true },
+            qwen_config: qwenConfig,
+        });
+
+        expect(page.runtime.translationProvider).toBe('qwen');
+        expect(page.runtime.envKeyPresent).toEqual({ soniox: false, gemini: false, qwen: true });
+        expect(page.runtime.backendQwenConfig).toEqual(qwenConfig);
+        expect(page.translationModeController.applyBackendConfig)
+            .toHaveBeenCalledWith(expect.objectContaining({ qwen_config: qwenConfig }), {
+                currentBootId: 'boot-old',
+            });
+    });
+
+    it('keeps the previous qwen defaults when a config response omits qwen_config', () => {
+        const page = createHarness({ state: { backendQwenConfig: { workspace_id: 'kept' } } });
+
+        page.controller.apply({ provider: 'soniox' });
+
+        expect(page.runtime.backendQwenConfig).toEqual({ workspace_id: 'kept' });
+        expect(page.runtime.envKeyPresent).toBeUndefined();
+    });
 });

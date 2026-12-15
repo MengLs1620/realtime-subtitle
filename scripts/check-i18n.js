@@ -12,6 +12,7 @@ const REQUIRED_LANGUAGES = ['en', 'zh', 'ja', 'ko', 'ru', 'es', 'pt'];
 const SHARED_COPY = {
     provider_soniox: 'Soniox',
     provider_gemini: 'Gemini',
+    provider_qwen: 'Qwen + DeepSeek',
     pack_vrchat_name: 'VRChat',
     local_seconds_value: '{value} s',
     obs_font_size_value: '{value} px',

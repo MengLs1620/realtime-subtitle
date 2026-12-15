@@ -6,6 +6,7 @@
         if (!policy) throw new TypeError('HostedMode.create requires SettingsPolicy');
         const t = typeof options.t === 'function' ? options.t : (key) => key;
         const loadServerSettings = options.loadServerSettings || (() => ({}));
+        const loadProviderSettings = options.loadProviderSettings || (() => ({}));
         const saveServerSettings = options.saveServerSettings || (() => {});
         const getState = typeof options.getState === 'function' ? options.getState : () => ({});
         const actions = options.actions || {};
@@ -42,6 +43,7 @@
                 relayAvailable: current.relayAvailable,
                 relayServerUrl: current.relayServerUrl,
                 serverSettings: loadServerSettings(),
+                providerSettings: loadProviderSettings(),
             });
         }
 
@@ -93,6 +95,13 @@
             const server = loadServerSettings();
             if ((server.mode === 'relay' || server.mode === 'direct')
                 && policy.hasExplicitConnectionMode(server)) return;
+            // Qwen is direct-only: never default a saved Qwen setup to hosted.
+            if (loadProviderSettings().providerOverride === 'qwen') {
+                server.mode = 'direct';
+                server.modeChosen = true;
+                saveServerSettings(server);
+                return;
+            }
             if (!current.relayAvailable) {
                 server.mode = 'direct';
                 server.modeChosen = false;

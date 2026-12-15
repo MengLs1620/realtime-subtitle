@@ -31,6 +31,7 @@ function setup(overrides = {}) {
                 <input type="radio" name="provider" value="soniox">
                 <input type="radio" name="provider" value="gemini">
                 <input type="radio" name="provider" value="local">
+                <input type="radio" name="provider" value="qwen">
                 <input type="radio" name="connmode" value="relay">
                 <input type="radio" name="connmode" value="direct">
                 <section id="modeSection"></section><section id="accountSection"></section>
@@ -50,6 +51,24 @@ function setup(overrides = {}) {
                 <span id="apiKeySourceHint"></span><span id="providerDescription"></span>
                 <p><a id="apiKeyGetLink"></a></p>
                 <section id="sonioxRegionSection"><div id="sonioxRegionPicker"></div></section>
+                <section id="qwenSection" hidden>
+                    <div id="qwenSectionLabel"></div>
+                    <p id="qwenIntroHint"></p>
+                    <label for="qwenWorkspaceId"><span id="qwenWorkspaceLabel"></span>
+                        <input id="qwenWorkspaceId" type="text"></label>
+                    <p id="qwenWorkspaceHint"></p>
+                    <span id="qwenRegionLabel"></span><div id="qwenRegionPicker"></div>
+                    <label for="qwenDeepseekKey"><span id="qwenDeepseekKeyLabel"></span>
+                        <input id="qwenDeepseekKey" type="password"></label>
+                    <p id="qwenDeepseekKeyHint"></p>
+                    <label for="qwenDeepseekModel"><span id="qwenDeepseekModelLabel"></span>
+                        <input id="qwenDeepseekModel" type="text"></label>
+                    <details><summary id="qwenAdvancedLabel"></summary>
+                        <label for="qwenDeepseekBaseUrl"><span id="qwenDeepseekBaseUrlLabel"></span>
+                            <input id="qwenDeepseekBaseUrl" type="url"></label>
+                    </details>
+                    <p id="qwenHint"></p>
+                </section>
                 <section id="providerModelSection" hidden><div id="providerModelPicker"></div></section>
                 <div id="settingsError"></div>
                 <button id="settingsSaveButton"></button><button id="settingsCancelButton"></button>
@@ -70,7 +89,8 @@ function setup(overrides = {}) {
         translationProvider: 'soniox',
         backendSonioxRegion: 'us',
         backendSonioxCustomUrl: false,
-        envKeyPresent: { soniox: false, gemini: false },
+        envKeyPresent: { soniox: false, gemini: false, qwen: false },
+        backendQwenConfig: {},
         setupRequired: false,
         clientVersion: '1.2.3',
         canRefreshBalance: false,
@@ -140,6 +160,14 @@ function setup(overrides = {}) {
             apiKeyGetLink: document.getElementById('apiKeyGetLink'),
             sonioxRegionSection: document.getElementById('sonioxRegionSection'),
             sonioxRegionPickerHost: document.getElementById('sonioxRegionPicker'),
+            qwenSection: document.getElementById('qwenSection'),
+            qwenRegionPickerHost: document.getElementById('qwenRegionPicker'),
+            qwenWorkspaceId: document.getElementById('qwenWorkspaceId'),
+            qwenDeepseekKey: document.getElementById('qwenDeepseekKey'),
+            qwenDeepseekModel: document.getElementById('qwenDeepseekModel'),
+            qwenDeepseekBaseUrl: document.getElementById('qwenDeepseekBaseUrl'),
+            qwenWorkspaceHint: document.getElementById('qwenWorkspaceHint'),
+            qwenDeepseekKeyHint: document.getElementById('qwenDeepseekKeyHint'),
             providerModelSection: document.getElementById('providerModelSection'),
             providerModelPickerHost: document.getElementById('providerModelPicker'),
             modeSection: document.getElementById('modeSection'),
@@ -730,6 +758,170 @@ describe('SettingsPanel pricing and lifecycle', () => {
         // Manage models button opens the dedicated manager dialog.
         page.document.getElementById('localManageModelsButton').click();
         expect(openLocalModelManager).toHaveBeenCalledOnce();
+        page.dom.window.close();
+    });
+});
+
+describe('SettingsPanel Qwen + DeepSeek provider', () => {
+    const savedQwen = {
+        providerOverride: 'qwen',
+        keys: { qwen: 'dash-key' },
+        qwenConfig: {
+            workspaceId: 'ws-saved',
+            region: 'ap-southeast-1',
+            deepseekApiKey: 'ds-saved',
+            deepseekModel: 'deepseek-chat',
+            deepseekBaseUrl: 'https://ds.example/v1',
+            model: 'qwen3-asr-flash-realtime',
+        },
+    };
+    const backendQwen = {
+        workspace_id: 'ws-env',
+        region: 'cn-beijing',
+        model: 'qwen3-asr-flash-realtime',
+        deepseek_model: 'deepseek-flash',
+        deepseek_base_url: 'https://api.deepseek.com',
+        deepseek_key_present: false,
+    };
+    const selectQwen = (page) => {
+        const qwen = page.document.querySelector('input[name="provider"][value="qwen"]');
+        qwen.checked = true;
+        qwen.dispatchEvent(new page.dom.window.Event('change', { bubbles: true }));
+    };
+
+    it('shows the qwen section and forces direct connection when qwen is selected', () => {
+        const page = setup({
+            state: { connectionMode: 'relay', backendQwenConfig: backendQwen },
+        });
+        page.controller.init();
+        page.controller.populate();
+        expect(page.document.getElementById('qwenSection').hidden).toBe(true);
+        expect(page.document.getElementById('modeSection').hidden).toBe(false);
+
+        selectQwen(page);
+        expect(page.controller.getSelectedProvider()).toBe('qwen');
+        expect(page.document.getElementById('qwenSection').hidden).toBe(false);
+        expect(page.document.getElementById('apiKeySection').hidden).toBe(false);
+        expect(page.document.getElementById('modeSection').hidden).toBe(true);
+        expect(page.document.getElementById('accountSection').hidden).toBe(true);
+        expect(page.controller.getMode()).toBe('direct');
+        expect(page.controller.getDraft()).toMatchObject({ provider: 'qwen', mode: 'direct' });
+        expect(page.document.getElementById('apiKeyLabel').textContent)
+            .toBe('qwen_dashscope_name api_key');
+        page.dom.window.close();
+    });
+
+    it('prefers saved qwen settings over backend env defaults and fills gaps from them', () => {
+        const page = setup({
+            state: {
+                backendQwenConfig: backendQwen,
+                envKeyPresent: { soniox: false, gemini: false, qwen: false },
+            },
+            providerSettings: savedQwen,
+        });
+        page.controller.init();
+        page.controller.populate();
+
+        expect(page.controller.getSelectedProvider()).toBe('qwen');
+        expect(page.document.getElementById('qwenWorkspaceId').value).toBe('ws-saved');
+        expect(page.document.getElementById('qwenDeepseekKey').value).toBe('ds-saved');
+        expect(page.document.getElementById('qwenDeepseekKey').type).toBe('password');
+        expect(page.document.getElementById('qwenDeepseekModel').value).toBe('deepseek-chat');
+        expect(page.document.getElementById('qwenDeepseekBaseUrl').value).toBe('https://ds.example/v1');
+        expect(page.selectCalls.at(-1).config).toMatchObject({ value: 'ap-southeast-1' });
+        expect(page.selectCalls.at(-1).selectOptions).toEqual([
+            { value: 'cn-beijing', label: 'qwen_region_cn_beijing' },
+            { value: 'ap-southeast-1', label: 'qwen_region_ap_southeast_1' },
+        ]);
+        expect(page.controller.getDraft().qwenConfig).toEqual(savedQwen.qwenConfig);
+        page.dom.window.close();
+    });
+
+    it('fills blank saved fields from backend qwen_config and flags missing workspace/key', () => {
+        const page = setup({
+            state: {
+                backendQwenConfig: backendQwen,
+                envKeyPresent: { soniox: false, gemini: false, qwen: true },
+            },
+            providerSettings: { providerOverride: 'qwen', keys: {}, qwenConfig: {} },
+        });
+        page.controller.init();
+        page.controller.populate();
+
+        expect(page.document.getElementById('qwenWorkspaceId').value).toBe('ws-env');
+        expect(page.document.getElementById('qwenDeepseekKey').value).toBe('');
+        expect(page.document.getElementById('qwenDeepseekModel').value).toBe('deepseek-flash');
+        expect(page.document.getElementById('qwenDeepseekBaseUrl').value).toBe('https://api.deepseek.com');
+        expect(page.selectCalls.at(-1).config).toMatchObject({ value: 'cn-beijing' });
+        expect(page.document.getElementById('apiKeyInput').placeholder)
+            .toBe('api_key_placeholder_env_configured|provider=qwen_dashscope_name');
+        expect(page.document.getElementById('qwenDeepseekKeyHint').textContent)
+            .toBe('qwen_deepseek_key_hint_missing');
+        expect(page.document.getElementById('qwenDeepseekKeyHint').classList.contains('field-hint-warn'))
+            .toBe(true);
+
+        // Clearing the workspace shows the required hint immediately.
+        const workspace = page.document.getElementById('qwenWorkspaceId');
+        workspace.value = '';
+        workspace.dispatchEvent(new page.dom.window.Event('input'));
+        expect(page.document.getElementById('qwenWorkspaceHint').textContent)
+            .toBe('qwen_workspace_hint_missing');
+        expect(page.document.getElementById('qwenWorkspaceHint').classList.contains('field-hint-warn'))
+            .toBe(true);
+
+        // Typing a DeepSeek key clears the missing-key warning.
+        const deepseekKey = page.document.getElementById('qwenDeepseekKey');
+        deepseekKey.value = 'ds-typed';
+        deepseekKey.dispatchEvent(new page.dom.window.Event('input'));
+        expect(page.document.getElementById('qwenDeepseekKeyHint').textContent)
+            .toBe('qwen_deepseek_key_hint');
+        expect(page.document.getElementById('qwenDeepseekKeyHint').classList.contains('field-hint-warn'))
+            .toBe(false);
+        page.dom.window.close();
+    });
+
+    it('reads qwen draft values and counts edited fields as unsaved changes', () => {
+        const page = setup({
+            state: {
+                backendQwenConfig: backendQwen,
+                envKeyPresent: { soniox: false, gemini: false, qwen: true },
+            },
+            providerSettings: { providerOverride: 'qwen', keys: { qwen: 'dash-key' }, qwenConfig: {} },
+        });
+        page.controller.init();
+        page.controller.open();
+        expect(page.controller.hasUnsavedChanges()).toBe(false);
+
+        page.document.getElementById('qwenWorkspaceId').value = 'ws-new';
+        page.document.getElementById('qwenDeepseekKey').value = 'ds-new';
+        const draft = page.controller.getDraft();
+        expect(draft.qwenConfig).toEqual({
+            workspaceId: 'ws-new',
+            region: 'cn-beijing',
+            deepseekApiKey: 'ds-new',
+            deepseekModel: 'deepseek-flash',
+            deepseekBaseUrl: 'https://api.deepseek.com',
+            model: 'qwen3-asr-flash-realtime',
+        });
+        expect(draft.apiKey).toBe('dash-key');
+        expect(page.controller.hasUnsavedChanges()).toBe(true);
+        page.dom.window.close();
+    });
+
+    it('hides the qwen section again when switching back to another provider', () => {
+        const page = setup({
+            providerSettings: { providerOverride: 'qwen', keys: {}, qwenConfig: {} },
+        });
+        page.controller.init();
+        page.controller.populate();
+        expect(page.document.getElementById('qwenSection').hidden).toBe(false);
+
+        const soniox = page.document.querySelector('input[name="provider"][value="soniox"]');
+        soniox.checked = true;
+        soniox.dispatchEvent(new page.dom.window.Event('change', { bubbles: true }));
+        expect(page.document.getElementById('qwenSection').hidden).toBe(true);
+        page.controller.getDraft();
+        expect(page.controller.getDraft()).not.toHaveProperty('qwenConfig');
         page.dom.window.close();
     });
 });

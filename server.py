@@ -72,7 +72,7 @@ def parse_cli_args(argv: list[str]) -> tuple[argparse.Namespace, list[str]]:
     parser.add_argument('--server-port', dest='server_port', type=int, default=None)
 
     parser.add_argument(
-        '--provider', dest='translation_provider', choices=('soniox', 'gemini', 'local'), default=None,
+        '--provider', dest='translation_provider', choices=('soniox', 'gemini', 'local', 'qwen'), default=None,
         help='Translation provider to use (otherwise read from TRANSLATION_PROVIDER / prompted at startup)',
     )
 
@@ -235,7 +235,7 @@ class ProviderManager:
         self.boot_id = secrets.token_hex(8)
 
         # Runtime key overrides pushed from the UI; None => fall back to env.
-        self.runtime_keys = {"soniox": None, "gemini": None, "local": None}
+        self.runtime_keys = {"soniox": None, "gemini": None, "local": None, "qwen": None}
 
         # Connection mode: "direct" (user's own provider key) or "relay" (hosted
         # subtitle-server). The relay token is the long-lived ss_ account key,
@@ -273,6 +273,10 @@ class ProviderManager:
             import realtime_subtitle.sessions.local_session as session_mod
             from realtime_subtitle.sessions.local_session import LocalInferenceSession as SessionClass
             from realtime_subtitle.sessions.local_client import get_api_key
+        elif provider == "qwen":
+            import realtime_subtitle.sessions.qwen_session as session_mod
+            from realtime_subtitle.sessions.qwen_session import QwenRealtimeSession as SessionClass
+            from realtime_subtitle.sessions.qwen_session import get_api_key
         elif provider == "gemini":
             import realtime_subtitle.sessions.gemini_session as session_mod
             from realtime_subtitle.sessions.gemini_session import GeminiSession as SessionClass
@@ -312,6 +316,8 @@ class ProviderManager:
         present key.
         """
         if provider == "local" or self.runtime_keys.get(provider):
+            return False
+        if provider == "qwen":
             return False
         env_key = "GEMINI_API_KEY" if provider == "gemini" else "SONIOX_API_KEY"
         return not bool(os.environ.get(env_key, "").strip())
@@ -450,6 +456,7 @@ class ProviderManager:
         use_env=False,
         soniox_region=None,
         model=None,
+        qwen_config=None,
         mode=None,
         relay_token=None,
         translation_mode=None,
@@ -464,7 +471,7 @@ class ProviderManager:
         # Connection mode: "direct" (own provider key) or "relay" (hosted).
         # The local provider recognizes on-device in both; in relay mode it
         # also keeps an LLM-only relay session (hosted LLM + telemetry).
-        if provider == "local" and not self.config.RELAY_AVAILABLE:
+        if provider in ("local", "qwen"):
             self.mode = "direct"
         elif mode is not None:
             m = str(mode).strip().lower()
@@ -482,6 +489,15 @@ class ProviderManager:
         # Recognition model of the provider (unknown names keep the current one).
         if model is not None and provider in ("soniox", "gemini"):
             self.config.set_provider_model(provider, model)
+        if provider == "qwen" and isinstance(qwen_config, dict):
+            self.config.configure_qwen_provider(
+                workspace_id=qwen_config.get("workspace_id"),
+                region=qwen_config.get("region"),
+                model=qwen_config.get("model"),
+                deepseek_api_key=qwen_config.get("deepseek_api_key"),
+                deepseek_model=qwen_config.get("deepseek_model"),
+                deepseek_base_url=qwen_config.get("deepseek_base_url"),
+            )
 
         if use_env:
             self.runtime_keys[provider] = None
@@ -492,7 +508,7 @@ class ProviderManager:
         # temporary (dispenser) keys keep the stream open; real keys may sleep.
         # In relay mode the account token behaves like a persistent real key
         # (and sleeping during silence also stops relay billing).
-        uses_temp = False if self.mode == "relay" or provider == "local" else self.uses_temp_api_key(provider)
+        uses_temp = False if self.mode == "relay" or provider in ("local", "qwen") else self.uses_temp_api_key(provider)
         self.config.set_uses_temp_api_key(provider, uses_temp)
 
         if translation_mode is not None:
@@ -507,7 +523,7 @@ class ProviderManager:
         # Gemini Live Translation has no two-way mode: downgrade to one-way and
         # use the first language as the target.
         downgraded_two_way = False
-        if provider == "gemini" and self.translation_mode == "two_way":
+        if provider in ("gemini", "qwen") and self.translation_mode == "two_way":
             self.translation_mode = "one_way"
             if self.target_lang_1:
                 self.target_lang = self.target_lang_1
@@ -618,6 +634,12 @@ class ProviderManager:
 
     async def seed_start(self):
         """Start cloud providers; leave restored local recognition paused."""
+        if self.provider == "qwen":
+            # Pure-cloud direct provider; never sign in to the hosted relay.
+            result = await self.apply_provider("qwen", use_env=True, start_paused=False)
+            if result["started"]:
+                print("✅ Session started with provider 'qwen'")
+            return result
         if self.config.RELAY_AVAILABLE and self.provider != "local":
             env_key = os.environ.get(
                 "GEMINI_API_KEY" if self.provider == "gemini" else "SONIOX_API_KEY",
