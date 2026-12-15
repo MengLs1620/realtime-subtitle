@@ -38,6 +38,11 @@ The one frontend failure seen when Node is not on PATH is the existing `.githook
 - Fix: backend `/ui-config` no longer advertises the generic OpenRouter slug for the DeepSeek route; pushed/configured settings are sanitized on the backend too; frontend normalization migrates already-saved bad preferences to `deepseek-flash`; custom non-DeepSeek gateways keep their own slug.
 - Regression coverage added on backend config/payload and frontend settings policy. Version bumped to 5.6.1 and executable rebuilt.
 
+## User live verification (2026-12-16)
+
+- After replacing the old executable with v5.6.1 and correcting the inherited DeepSeek model default, the user ran it with their own API keys and reported: **“这版暂时没问题”**.
+- This is the user's live confirmation of basic recognition/translation/display behavior. It is not a controlled benchmark: no latency, accuracy rate, long-run stability, or cost measurements were collected by the assistant.
+
 ## Not verified (must be tested with the user's own keys)
 
 - **No real Qwen or DeepSeek API call was made** in this task; keys were not requested or read. The implemented URL, headers, session.update and event handling follow the official docs checked 2026-12-15 and the author's Yakutan reference, but live account permissions, billing, region/WorkspaceId, rate limits and exact server responses remain to be confirmed on first run.
