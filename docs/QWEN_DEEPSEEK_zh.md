@@ -11,7 +11,7 @@
 ## 一、需要准备
 
 1. **阿里云百炼 API Key**（华北2·北京默认，或新加坡；key 必须与选择的地域一致）。
-2. **百炼业务空间 ID（Workspace ID）**。在百炼控制台 -> 设置/业务空间详情里找；实时识别地址的域名需要它。
+2. **百炼业务空间 ID（Workspace ID）**。百炼控制台切换到目标地域（如北京）后，打开「管理 → 业务空间管理」（直达地址：`https://bailian.console.aliyun.com/cn-beijing/settings/workspace`），在表格里找到当前业务空间（通常是「默认业务空间」）那一行，复制 **「业务空间ID」列** 的值（形如 `llm-...` / `ws-...`）。不要填业务空间名称，也不要填旁边的 API Host 列。实时识别地址的域名需要它。
 3. 在百炼开通 **`qwen3-asr-flash-realtime`** 模型（以控制台可见、账号有权限为准）。
 4. **DeepSeek API Key**（在 DeepSeek 开放平台创建），以及账户余额。模型默认 `deepseek-flash`，base URL `https://api.deepseek.com`。默认会自动关闭 DeepSeek 思考，减少延迟。
 
