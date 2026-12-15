@@ -6,7 +6,7 @@ import os
 import sys
 import locale
 import threading
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 import requests
 from dotenv import load_dotenv
 from realtime_subtitle.shared.hymt_languages import (
@@ -433,6 +433,8 @@ QWEN_REALTIME_LANGUAGE = _env_str("QWEN_REALTIME_LANGUAGE", "").strip() or None
 QWEN_REALTIME_SILENCE_MS = max(200, min(6000, _env_int("QWEN_REALTIME_SILENCE_MS", 400)))
 QWEN_REALTIME_THRESHOLD = min(1.0, max(-1.0, _env_float("QWEN_REALTIME_THRESHOLD", 0.0)))
 QWEN_REALTIME_RECONNECT_SECONDS = max(0.2, _env_float("QWEN_REALTIME_RECONNECT_SECONDS", 1.0))
+QWEN_DEFAULT_DEEPSEEK_BASE_URL = "https://api.deepseek.com"
+QWEN_DEFAULT_DEEPSEEK_MODEL = "deepseek-flash"
 # Draft translation has two quality/latency knobs:
 # - only re-translate when the stable, punctuation-terminated prefix changes;
 # - ignore changes smaller than this many characters.
@@ -902,7 +904,7 @@ SERVER_ROUTE_RERACE_MIN_INTERVAL_SECONDS = 30.0
 # Test the relay-mirror fallback: treat the official site as unreachable when
 # choosing the route (requests already sent to it are not blocked).
 SIMULATE_OFFICIAL_UNREACHABLE = _env_bool("SIMULATE_OFFICIAL_UNREACHABLE", False)
-CLIENT_VERSION = "5.6.0"
+CLIENT_VERSION = "5.6.1"
 CLIENT_VERSION_HEADER = "X-Client-Version"
 
 # Optional pre-configured account token (long-lived ss_ key). Read-only fallback;
@@ -1187,6 +1189,28 @@ def get_llm_api_keys() -> list[str]:
     return list(_LLM_API_KEYS)
 
 
+def normalize_qwen_deepseek_model(model: str | None, base_url: str | None) -> str:
+    """Keep the generic OpenRouter default from leaking into a Qwen DeepSeek route.
+
+    ``LLM_MODEL`` is shared with the older refine feature, whose built-in
+    default is an OpenRouter model slug. A browser that opens first with a
+    non-qwen startup provider used to copy that OSS default into the Qwen
+    settings form while pointing at the official DeepSeek API, causing every
+    draft request to fail with an unknown-model error. Official DeepSeek model
+    IDs never contain ``/`` or ``:``.
+    """
+    value = str(model or "").strip()
+    if not value:
+        return QWEN_DEFAULT_DEEPSEEK_MODEL
+    try:
+        host = (urlsplit(str(base_url or "").strip()).hostname or "").lower()
+    except Exception:
+        host = ""
+    if host == "api.deepseek.com" and ("/" in value or ":" in value):
+        return QWEN_DEFAULT_DEEPSEEK_MODEL
+    return value
+
+
 def configure_qwen_provider(
     *,
     workspace_id: str | None = None,
@@ -1217,7 +1241,11 @@ def configure_qwen_provider(
     base_url = str(deepseek_base_url or "").strip().rstrip("/")
     if base_url:
         LLM_BASE_URL = base_url
-    ds_model = str(deepseek_model or "").strip()
+    elif not LLM_BASE_URL.strip():
+        LLM_BASE_URL = QWEN_DEFAULT_DEEPSEEK_BASE_URL
+    ds_model = normalize_qwen_deepseek_model(
+        str(deepseek_model or "").strip() or LLM_MODEL, LLM_BASE_URL
+    )
     if ds_model:
         LLM_MODEL = ds_model
     key = str(deepseek_api_key or "").strip()

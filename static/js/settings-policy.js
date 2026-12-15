@@ -98,6 +98,19 @@
         return raw || QWEN_DEFAULT_DEEPSEEK_BASE_URL;
     }
 
+    // The shared LLM default used to be an OpenRouter model slug. Never let
+    // that inherited value reach the official DeepSeek endpoint: its model
+    // IDs (deepseek-flash, deepseek-v4-pro, ...) have no "/" or ":".
+    function normalizeQwenDeepseekModel(model, baseUrl) {
+        const raw = String(model === undefined || model === null ? '' : model).trim();
+        if (!raw) return QWEN_DEFAULT_DEEPSEEK_MODEL;
+        const official = /^https?:\/\/api\.deepseek\.com(?::\d+)?(?:\/|$)/i.test(
+            normalizeQwenDeepseekBaseUrl(baseUrl),
+        );
+        if (official && /[\/:]/.test(raw)) return QWEN_DEFAULT_DEEPSEEK_MODEL;
+        return raw;
+    }
+
     // Persisted shape (providerSettings.qwenConfig). Accepts the backend's
     // snake_case names too so one normalizer covers saved, backend and draft
     // values. The DeepSeek key is separate from keys.qwen (DashScope key).
@@ -107,12 +120,15 @@
             const value = source[camel] !== undefined ? source[camel] : source[snake];
             return value === undefined || value === null ? '' : String(value).trim();
         };
+        const deepseekBaseUrl = normalizeQwenDeepseekBaseUrl(pick('deepseekBaseUrl', 'deepseek_base_url'));
         return {
             workspaceId: pick('workspaceId', 'workspace_id'),
             region: normalizeQwenRegion(pick('region', 'region')),
             deepseekApiKey: pick('deepseekApiKey', 'deepseek_api_key'),
-            deepseekModel: pick('deepseekModel', 'deepseek_model') || QWEN_DEFAULT_DEEPSEEK_MODEL,
-            deepseekBaseUrl: normalizeQwenDeepseekBaseUrl(pick('deepseekBaseUrl', 'deepseek_base_url')),
+            deepseekModel: normalizeQwenDeepseekModel(
+                pick('deepseekModel', 'deepseek_model'), deepseekBaseUrl,
+            ),
+            deepseekBaseUrl,
             model: pick('model', 'model') || QWEN_DEFAULT_MODEL,
         };
     }
@@ -138,12 +154,15 @@
         const apiKey = saved.deepseekApiKey !== undefined
             ? saved.deepseekApiKey
             : saved.deepseek_api_key;
+        const deepseekBaseUrl = normalizeQwenDeepseekBaseUrl(pick('deepseekBaseUrl', 'deepseek_base_url'));
         return {
             workspaceId: pick('workspaceId', 'workspace_id'),
             region: normalizeQwenRegion(pick('region', 'region')),
             deepseekApiKey: apiKey === undefined || apiKey === null ? '' : String(apiKey).trim(),
-            deepseekModel: pick('deepseekModel', 'deepseek_model') || QWEN_DEFAULT_DEEPSEEK_MODEL,
-            deepseekBaseUrl: normalizeQwenDeepseekBaseUrl(pick('deepseekBaseUrl', 'deepseek_base_url')),
+            deepseekModel: normalizeQwenDeepseekModel(
+                pick('deepseekModel', 'deepseek_model'), deepseekBaseUrl,
+            ),
+            deepseekBaseUrl,
             model: pick('model', 'model') || QWEN_DEFAULT_MODEL,
         };
     }
@@ -468,6 +487,7 @@
         normalizeSonioxRegion,
         normalizeQwenRegion,
         normalizeQwenDeepseekBaseUrl,
+        normalizeQwenDeepseekModel,
         normalizeQwenConfig,
         resolveQwenConfig,
         buildQwenSetupConfig,

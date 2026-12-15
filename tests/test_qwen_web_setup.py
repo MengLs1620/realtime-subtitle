@@ -97,6 +97,14 @@ def test_qwen_config_payload_has_no_secret_material(monkeypatch):
     assert "deepseek_api_key" not in payload
 
 
+def test_qwen_config_payload_repairs_inherited_openrouter_default(monkeypatch):
+    monkeypatch.setattr(config, "LLM_BASE_URL", "https://api.deepseek.com")
+    monkeypatch.setattr(config, "LLM_MODEL", "openai/gpt-oss-120b:google-vertex")
+    payload = web_server.WebServer._qwen_config_payload()
+    assert payload["deepseek_model"] == "deepseek-flash"
+    assert payload["deepseek_base_url"] == "https://api.deepseek.com"
+
+
 def test_qwen_translation_mode_cross_provider_sets_only_streaming_or_off(monkeypatch):
     monkeypatch.setattr(config, "TRANSLATION_PROVIDER", "soniox")
     monkeypatch.setattr(web_server, "web", SimpleNamespace(json_response=lambda data, status=200: (data, status)))

@@ -5,15 +5,15 @@ Date: 2026-12-15 (Asia/Shanghai). Working copy: `E:\DSH TEST\realtime-subtitle-q
 ## What was verified
 
 - Python 3.12.14 in the workspace `.venv` (PyInstaller, pytest, runtime dependencies installed inside the workspace).
-- New backend tests: `tests/test_qwen_realtime_client.py` (76), `tests/test_llm_draft_translate.py` (142), `tests/test_qwen_session.py` (6), `tests/test_qwen_web_setup.py` (5) — **229 passed** in total.
-- Full backend suite: **1711 passed, 2 skipped, 8 failed**. The same 8 failures reproduce on an unmodified archive of the base commit in `git archive HEAD` (Linux-only path/encoding and platform-mocked tests; see list below). They are not caused by this feature.
-- Full frontend suite with the workspace Node 24 binary on PATH: **100 test files / 1086 tests passed**.
+- New backend tests: `tests/test_qwen_realtime_client.py` (76), `tests/test_llm_draft_translate.py` (142), `tests/test_qwen_session.py` (7), `tests/test_qwen_web_setup.py` (6) — **231 passed** in total.
+- Full backend suite: **1713 passed, 2 skipped, 8 failed**. The same 8 failures reproduce on an unmodified archive of the base commit in `git archive HEAD` (Linux-only path/encoding and platform-mocked tests; see list below). They are not caused by this feature.
+- Full frontend suite with the workspace Node 24 binary on PATH: **100 test files / 1087 tests passed**.
 - `node scripts/check-i18n.js`: passed — 7 languages, 600 keys each.
 - `python server.py --help`: provider choices include `qwen`.
 - Local loopback websocket self-check of the real client transport (by qwen-client agent, no external API): handshake, base64 audio frames, partial/final events, finish/finished and clean shutdown passed.
 - Edge headless static-layout check at 350 px (by frontend agent): four provider choices in 2×2 layout and Qwen section fit without overflow.
-- Final Windows build: `dist/RealtimeSubtitle.exe`, 88 MB, built 2026-12-15 08:19 (+08:00).
-  - SHA-256 `9efa6f7e997f4b03d1b7b1edffda3bede5b9f00bd80848adc0f44d7f3052545e`
+- Final Windows build: `dist/RealtimeSubtitle.exe`, version 5.6.1, 88 MB, built 2026-12-16 01:46 (+08:00) with the DeepSeek model-default hotfix.
+  - SHA-256 `3ba1d039ef2a0f8e54b4d3072edee951ed2998e624ee854e6244c44504ccb462`
   - `RealtimeSubtitle.exe --help` exposes `--provider {soniox,gemini,local,qwen}`.
   - Inspected the built archive: `static/index.html` contains `qwenSection` and `providerQwen`; `static/i18n.js` contains `qwen_workspace_id`; `PYZ` contains `realtime_subtitle.sessions.qwen_session`, `qwen_realtime_client`, `realtime_subtitle.llm.draft_translate`, and `websockets.asyncio.client`.
 
@@ -28,7 +28,15 @@ Date: 2026-12-15 (Asia/Shanghai). Working copy: `E:\DSH TEST\realtime-subtitle-q
 - `tests/test_vr_overlay.py::test_horizontal_scroll_scales_the_grabbed_panel[grip_down-grip_up]`
 - `tests/test_window_audio_linux.py::test_process_recorder_linux_reads_parec_stream`
 
-The one frontend failure seen when Node is not on PATH is the existing `.githooks/pre-commit` integration test (`exec: node: not found`). Putting the workspace Node directory on PATH makes all 1086 frontend tests pass.
+The one frontend failure seen when Node is not on PATH is the existing `.githooks/pre-commit` integration test (`exec: node: not found`). Putting the workspace Node directory on PATH makes all 1087 frontend tests pass.
+
+## 5.6.1 hotfix (real user test on 2026-12-16)
+
+- User reported speech recognition worked but no translation showed, plus flashing errors.
+- Inspected the running app via its local `/ui-config`: `translation_ui_mode=accurate` and Qwen ASR was active, but `qwen_config.deepseek_model` was the inherited old generic default `openai/gpt-oss-120b:google-vertex` while `deepseek_base_url` was `https://api.deepseek.com`. DeepSeek therefore rejects every draft as an invalid model.
+- The UI was also in display mode `original` ("仅显示原文"), which hides translations by design.
+- Fix: backend `/ui-config` no longer advertises the generic OpenRouter slug for the DeepSeek route; pushed/configured settings are sanitized on the backend too; frontend normalization migrates already-saved bad preferences to `deepseek-flash`; custom non-DeepSeek gateways keep their own slug.
+- Regression coverage added on backend config/payload and frontend settings policy. Version bumped to 5.6.1 and executable rebuilt.
 
 ## Not verified (must be tested with the user's own keys)
 

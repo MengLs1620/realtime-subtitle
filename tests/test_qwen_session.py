@@ -248,6 +248,37 @@ def test_qwen_runtime_config_round_trip(monkeypatch):
                 setattr(config, name, value)
 
 
+def test_qwen_config_sanitizes_inherited_openrouter_model(monkeypatch):
+    """A browser opened before switching to qwen must not send an OpenRouter slug to DeepSeek."""
+    for name in ("LLM_BASE_URL", "LLM_MODEL"):
+        monkeypatch.setattr(config, name, None)
+    try:
+        config.LLM_BASE_URL = "https://api.deepseek.com"
+        config.LLM_MODEL = "openai/gpt-oss-120b:google-vertex"
+        assert config.normalize_qwen_deepseek_model(config.LLM_MODEL, config.LLM_BASE_URL) == "deepseek-flash"
+        # Sanitize both when the bad slug comes from the browser and when an
+        # inherited runtime default is used without a browser-supplied model.
+        config.configure_qwen_provider(
+            workspace_id="ws-test",
+            deepseek_base_url="https://api.deepseek.com",
+            deepseek_model="openai/gpt-oss-120b:google-vertex",
+        )
+        assert config.LLM_MODEL == "deepseek-flash"
+        config.LLM_MODEL = "openai/gpt-oss-120b:google-vertex"
+        config.configure_qwen_provider(workspace_id="ws-test")
+        assert config.LLM_MODEL == "deepseek-flash"
+        # A legitimate non-DeepSeek gateway keeps its OpenRouter-style slug.
+        config.configure_qwen_provider(
+            deepseek_base_url="https://openrouter.ai/api/v1",
+            deepseek_model="openai/gpt-oss-120b:google-vertex",
+        )
+        assert config.LLM_MODEL == "openai/gpt-oss-120b:google-vertex"
+        assert config.LLM_BASE_URL == "https://openrouter.ai/api/v1"
+    finally:
+        config.LLM_BASE_URL = "https://api.deepseek.com"
+        config.LLM_MODEL = "deepseek-flash"
+
+
 @pytest.mark.asyncio
 async def test_worker_session_starts_streams_stops_and_cleans_up(monkeypatch):
     """Whole session lifecycle with a fake SDK client, no network/audio device."""

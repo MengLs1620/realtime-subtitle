@@ -489,6 +489,33 @@ describe('settings policy qwen provider', () => {
         })).toBe(true);
     });
 
+    it('drops the inherited OpenRouter model slug from the official DeepSeek route', () => {
+        const bad = {
+            ...savedQwen,
+            deepseekBaseUrl: 'https://api.deepseek.com',
+            deepseekModel: 'openai/gpt-oss-120b:google-vertex',
+        };
+        expect(SettingsPolicy.normalizeQwenConfig(bad)).toMatchObject({
+            deepseekBaseUrl: 'https://api.deepseek.com',
+            deepseekModel: 'deepseek-flash',
+        });
+        // Even already-saved bad prefs from the first build are migrated when
+        // the form resolves them / the startup push builds the setup body.
+        expect(SettingsPolicy.resolveQwenConfig(bad, backendQwen)).toMatchObject({
+            deepseekModel: 'deepseek-flash',
+        });
+        expect(SettingsPolicy.buildQwenSetupConfig(bad).deepseek_model).toBe('deepseek-flash');
+        // A custom gateway/model slug is left alone.
+        expect(SettingsPolicy.normalizeQwenConfig({
+            ...bad,
+            deepseekBaseUrl: 'https://openrouter.ai/api/v1',
+        }).deepseekModel).toBe('openai/gpt-oss-120b:google-vertex');
+        expect(SettingsPolicy.normalizeQwenConfig({
+            ...bad,
+            deepseekModel: 'deepseek-v4-pro',
+        }).deepseekModel).toBe('deepseek-v4-pro');
+    });
+
     it('restores qwen as a direct push once per boot even when relay is the chosen mode', () => {
         const base = {
             lockManualControls: false,

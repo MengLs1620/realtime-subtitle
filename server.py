@@ -489,14 +489,15 @@ class ProviderManager:
         # Recognition model of the provider (unknown names keep the current one).
         if model is not None and provider in ("soniox", "gemini"):
             self.config.set_provider_model(provider, model)
-        if provider == "qwen" and isinstance(qwen_config, dict):
+        if provider == "qwen":
+            qcfg = qwen_config if isinstance(qwen_config, dict) else {}
             self.config.configure_qwen_provider(
-                workspace_id=qwen_config.get("workspace_id"),
-                region=qwen_config.get("region"),
-                model=qwen_config.get("model"),
-                deepseek_api_key=qwen_config.get("deepseek_api_key"),
-                deepseek_model=qwen_config.get("deepseek_model"),
-                deepseek_base_url=qwen_config.get("deepseek_base_url"),
+                workspace_id=qcfg.get("workspace_id"),
+                region=qcfg.get("region"),
+                model=qcfg.get("model"),
+                deepseek_api_key=qcfg.get("deepseek_api_key"),
+                deepseek_model=qcfg.get("deepseek_model"),
+                deepseek_base_url=qcfg.get("deepseek_base_url"),
             )
 
         if use_env:

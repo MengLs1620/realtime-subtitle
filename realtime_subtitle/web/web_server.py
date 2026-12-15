@@ -1171,12 +1171,13 @@ class WebServer:
     @staticmethod
     def _qwen_config_payload():
         """Non-secret Qwen/DeepSeek settings for the local settings form."""
+        base_url = config.LLM_BASE_URL or config.QWEN_DEFAULT_DEEPSEEK_BASE_URL
         return {
             "workspace_id": config.QWEN_REALTIME_WORKSPACE_ID,
             "region": config.QWEN_REALTIME_REGION,
             "model": config.QWEN_REALTIME_MODEL,
-            "deepseek_model": config.LLM_MODEL,
-            "deepseek_base_url": config.LLM_BASE_URL or "https://api.deepseek.com",
+            "deepseek_model": config.normalize_qwen_deepseek_model(config.LLM_MODEL, base_url),
+            "deepseek_base_url": base_url,
             "deepseek_key_present": bool(config.get_llm_api_keys()),
         }
 
