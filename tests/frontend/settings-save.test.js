@@ -424,6 +424,7 @@ describe('SettingsSave Qwen + DeepSeek direct provider', () => {
         deepseekApiKey: ' ds-key ',
         deepseekModel: 'deepseek-chat',
         deepseekBaseUrl: 'https://ds.example/v1/',
+        language: 'ja',
         model: 'qwen3-asr-flash-realtime',
     };
     const normalizedQwenConfig = {
@@ -432,6 +433,7 @@ describe('SettingsSave Qwen + DeepSeek direct provider', () => {
         deepseekApiKey: 'ds-key',
         deepseekModel: 'deepseek-chat',
         deepseekBaseUrl: 'https://ds.example/v1',
+        language: 'ja',
         model: 'qwen3-asr-flash-realtime',
     };
     const backendQwen = {
@@ -440,6 +442,7 @@ describe('SettingsSave Qwen + DeepSeek direct provider', () => {
         model: 'qwen3-asr-flash-realtime',
         deepseek_model: 'deepseek-flash',
         deepseek_base_url: 'https://api.deepseek.com',
+        language: 'auto',
         deepseek_key_present: true,
     };
 

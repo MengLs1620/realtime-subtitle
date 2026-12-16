@@ -221,6 +221,7 @@ def test_qwen_runtime_config_round_trip(monkeypatch):
         name: getattr(config, name)
         for name in (
             "QWEN_REALTIME_WORKSPACE_ID", "QWEN_REALTIME_REGION", "QWEN_REALTIME_MODEL",
+            "QWEN_REALTIME_LANGUAGE",
             "LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL", "_LLM_API_KEYS", "_LLM_API_KEY_INDEX",
         )
     }
@@ -240,6 +241,19 @@ def test_qwen_runtime_config_round_trip(monkeypatch):
         assert config.get_llm_api_keys() == ["ds-test-key"]
         assert config.LLM_MODEL == "deepseek-flash"
         assert config.LLM_REQUEST_JSON is not None  # imported config stays usable
+        # Language updates use an explicit flag so "auto" can clear even an
+        # environment-provided fixed language; omission preserves it.
+        config.QWEN_REALTIME_LANGUAGE = "ko"
+        config.configure_qwen_provider(workspace_id="ws-test-123")
+        assert config.QWEN_REALTIME_LANGUAGE == "ko"
+        config.configure_qwen_provider(language="ja", update_language=True)
+        assert config.QWEN_REALTIME_LANGUAGE == "ja"
+        config.configure_qwen_provider(language="auto", update_language=True)
+        assert config.QWEN_REALTIME_LANGUAGE is None
+        config.configure_qwen_provider(language="", update_language=True)
+        assert config.QWEN_REALTIME_LANGUAGE is None
+        with pytest.raises(ValueError, match="Unsupported Qwen"):
+            config.configure_qwen_provider(language="xx-invalid", update_language=True)
     finally:
         for name, value in original.items():
             if isinstance(value, str):
@@ -277,6 +291,19 @@ def test_qwen_config_sanitizes_inherited_openrouter_model(monkeypatch):
     finally:
         config.LLM_BASE_URL = "https://api.deepseek.com"
         config.LLM_MODEL = "deepseek-flash"
+
+
+def test_qwen_language_normalization_accepts_official_codes_only():
+    assert config.QWEN_REALTIME_LANGUAGE_CODES
+    assert "ja" in config.QWEN_REALTIME_LANGUAGE_CODES
+    assert "ko" in config.QWEN_REALTIME_LANGUAGE_CODES
+    assert "auto" not in config.QWEN_REALTIME_LANGUAGE_CODES
+    for value in ("", None, "auto", " AUTO "):
+        assert config.normalize_qwen_realtime_language(value) is None
+    for value, expected in (("ja", "ja"), (" KO ", "ko"), ("yue", "yue")):
+        assert config.normalize_qwen_realtime_language(value) == expected
+    with pytest.raises(ValueError):
+        config.normalize_qwen_realtime_language("not-a-language")
 
 
 @pytest.mark.asyncio
@@ -320,6 +347,7 @@ async def test_worker_session_starts_streams_stops_and_cleans_up(monkeypatch):
     monkeypatch.setattr(config, "LLM_MODEL", "deepseek-flash")
     monkeypatch.setattr(config, "LLM_API_KEY", "ds-test")
     monkeypatch.setattr(config, "_LLM_API_KEYS", ["ds-test"])
+    monkeypatch.setattr(config, "QWEN_REALTIME_LANGUAGE", "ja")
 
     session = QwenRealtimeSession(MagicMock(enabled=False), broadcast)
     session._make_row_translator = lambda: _RecordingTranslator([], threading.Lock())
@@ -344,6 +372,7 @@ async def test_worker_session_starts_streams_stops_and_cleans_up(monkeypatch):
     assert fake.kwargs["api_key"] == "dash-test"
     assert fake.kwargs["workspace_id"] == "ws-test"
     assert fake.kwargs["model"] == "qwen3-asr-flash-realtime"
+    assert fake.kwargs["language"] == "ja"
     assert audio_starts, "audio capture begins after the client starts"
     sink = audio_starts[-1]
     assert sink.send(b"\x01\x02\x03\x04") is True
@@ -355,3 +384,47 @@ async def test_worker_session_starts_streams_stops_and_cleans_up(monkeypatch):
     assert session._qwen_client is None
     assert session._subtitle_pipeline is None
     assert session.ws is None
+
+
+@pytest.mark.asyncio
+async def test_worker_session_auto_language_passes_none(monkeypatch):
+    """The default "auto" choice must omit the Qwen language field (pass None)."""
+    import realtime_subtitle.sessions.qwen_session as qwen_session_mod
+
+    async def broadcast(frame):
+        return None
+
+    class FakeClient:
+        instance = None
+
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+            FakeClient.instance = self
+
+        def start(self):
+            return None
+
+        def stop(self):
+            return True
+
+        def send_audio_frame(self, data):
+            return True
+
+    monkeypatch.setattr(qwen_session_mod, "QwenRealtimeClient", FakeClient)
+    monkeypatch.setattr(config, "QWEN_REALTIME_URL", "")
+    monkeypatch.setattr(config, "QWEN_REALTIME_WORKSPACE_ID", "ws-test")
+    monkeypatch.setattr(config, "QWEN_REALTIME_LANGUAGE", None)
+    monkeypatch.setattr(config, "LLM_BASE_URL", "")
+    session = QwenRealtimeSession(MagicMock(enabled=False), broadcast)
+    session.translation = "one_way"
+    session._translation_disabled = True  # source-only: no LLM config needed
+    monkeypatch.setattr(session, "_record_star_usage", lambda **kwargs: None)
+    monkeypatch.setattr(session, "_start_audio_streamer", lambda ws: None)
+    monkeypatch.setattr(session, "_stop_audio_streamer", lambda: None)
+    session.translation_target_lang = "zh"
+    session.start("dash-test", "pcm_s16le", "one_way", asyncio.get_running_loop())
+    try:
+        await _wait_for(lambda: FakeClient.instance is not None)
+        assert FakeClient.instance.kwargs["language"] is None
+    finally:
+        await asyncio.to_thread(session.stop)

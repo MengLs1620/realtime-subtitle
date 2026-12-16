@@ -69,6 +69,7 @@ def test_qwen_setup_forces_direct_and_forwards_qwen_config(monkeypatch):
         "deepseek_api_key": "ds-test",
         "deepseek_model": "deepseek-flash",
         "deepseek_base_url": "https://api.deepseek.com",
+        "language": "ja",
     }
     instance = _instance()
     data, status = asyncio.run(instance.setup_handler(_request({
@@ -82,6 +83,21 @@ def test_qwen_setup_forces_direct_and_forwards_qwen_config(monkeypatch):
     assert call.kwargs["qwen_config"] == qcfg
 
 
+def test_qwen_setup_rejects_unknown_recognition_language(monkeypatch):
+    monkeypatch.setattr(web_server, "LOCK_MANUAL_CONTROLS", False)
+    monkeypatch.setattr(web_server, "web", SimpleNamespace(json_response=lambda data, status=200: (data, status)))
+    instance = _instance()
+    data, status = asyncio.run(instance.setup_handler(_request({
+        "provider": "qwen", "mode": "direct", "api_key": "dash-test",
+        "qwen_config": {
+            "workspace_id": "ws-1", "deepseek_api_key": "ds-test", "language": "xx-bad",
+        },
+    })))
+    assert status == 400
+    assert "Unsupported Qwen realtime ASR language" in data["message"]
+    instance.provider_manager.apply_provider.assert_not_awaited()
+
+
 def test_qwen_config_payload_has_no_secret_material(monkeypatch):
     monkeypatch.setattr(config, "QWEN_REALTIME_WORKSPACE_ID", "ws-1")
     monkeypatch.setattr(config, "QWEN_REALTIME_REGION", "cn-beijing")
@@ -90,8 +106,10 @@ def test_qwen_config_payload_has_no_secret_material(monkeypatch):
     monkeypatch.setattr(config, "LLM_MODEL", "deepseek-flash")
     monkeypatch.setattr(config, "LLM_API_KEY", "top-secret-value")
     monkeypatch.setattr(config, "_LLM_API_KEYS", ["top-secret-value"])
+    monkeypatch.setattr(config, "QWEN_REALTIME_LANGUAGE", "ja")
     payload = web_server.WebServer._qwen_config_payload()
     assert payload["workspace_id"] == "ws-1"
+    assert payload["language"] == "ja"
     assert payload["deepseek_key_present"] is True
     assert "top-secret-value" not in repr(payload)
     assert "deepseek_api_key" not in payload
@@ -103,6 +121,9 @@ def test_qwen_config_payload_repairs_inherited_openrouter_default(monkeypatch):
     payload = web_server.WebServer._qwen_config_payload()
     assert payload["deepseek_model"] == "deepseek-flash"
     assert payload["deepseek_base_url"] == "https://api.deepseek.com"
+
+    monkeypatch.setattr(config, "QWEN_REALTIME_LANGUAGE", None)
+    assert web_server.WebServer._qwen_config_payload()["language"] == "auto"
 
 
 def test_qwen_translation_mode_cross_provider_sets_only_streaming_or_off(monkeypatch):

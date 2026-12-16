@@ -127,6 +127,8 @@ const sonioxRegionSection = document.getElementById('sonioxRegionSection');
 const sonioxRegionPickerHost = document.getElementById('sonioxRegionPicker');
 const qwenSection = document.getElementById('qwenSection');
 const qwenRegionPickerHost = document.getElementById('qwenRegionPicker');
+const qwenLanguagePickerHost = document.getElementById('qwenLanguagePicker');
+const qwenLanguageHint = document.getElementById('qwenLanguageHint');
 const qwenWorkspaceId = document.getElementById('qwenWorkspaceId');
 const qwenDeepseekKey = document.getElementById('qwenDeepseekKey');
 const qwenDeepseekModel = document.getElementById('qwenDeepseekModel');
@@ -1624,6 +1626,7 @@ const settingsPanelController = SettingsPanel.create({
     showConfirm: confirmController.show,
     policy: SettingsPolicy,
     billing: Hosted.Billing,
+    languageCatalog,
     document,
     fetch,
     t,
@@ -1703,6 +1706,8 @@ const settingsPanelController = SettingsPanel.create({
         sonioxRegionPickerHost,
         qwenSection,
         qwenRegionPickerHost,
+        qwenLanguagePickerHost,
+        qwenLanguageHint,
         qwenWorkspaceId,
         qwenDeepseekKey,
         qwenDeepseekModel,

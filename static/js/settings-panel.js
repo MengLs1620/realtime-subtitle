@@ -27,6 +27,10 @@
             : () => '';
         const getState = typeof options.getState === 'function' ? options.getState : () => ({});
         const providerKeyUrls = options.providerKeyUrls || DEFAULT_PROVIDER_KEY_URLS;
+        const qwenLanguageCatalog = options.languageCatalog
+            || (root.LanguageCatalog
+                ? root.LanguageCatalog.create(policy.QWEN_REALTIME_LANGUAGE_CODES)
+                : null);
         const actions = options.actions || {};
         const showConfirm = typeof options.showConfirm === 'function'
             ? options.showConfirm
@@ -40,6 +44,7 @@
         let relayPricing = null;
         let sonioxRegionPicker = null;
         let qwenRegionPicker = null;
+        let qwenLanguagePicker = null;
         let providerModelPicker = null;
         // Provider whose models providerModelPicker currently lists.
         let providerModelPickerProvider = null;
@@ -233,6 +238,33 @@
             return getEffectiveQwenConfig().region;
         }
 
+        function getSelectedQwenLanguage() {
+            if (qwenLanguagePicker && qwenLanguagePicker.value) {
+                return policy.normalizeQwenLanguage(qwenLanguagePicker.value);
+            }
+            return getEffectiveQwenConfig().language;
+        }
+
+        function qwenLanguageOptionLabel(code) {
+            if (code === policy.QWEN_DEFAULT_LANGUAGE) return t('qwen_language_auto');
+            return qwenLanguageCatalog && typeof qwenLanguageCatalog.displayName === 'function'
+                ? qwenLanguageCatalog.displayName(code)
+                : code;
+        }
+
+        function renderQwenLanguagePicker(selectedLanguage) {
+            if (!elements.qwenLanguagePickerHost) return;
+            elements.qwenLanguagePickerHost.innerHTML = '';
+            const value = policy.normalizeQwenLanguage(selectedLanguage);
+            const codes = [policy.QWEN_DEFAULT_LANGUAGE, ...policy.QWEN_REALTIME_LANGUAGE_CODES];
+            const selectOptions = codes.map((code) => ({
+                value: code,
+                label: qwenLanguageOptionLabel(code),
+            }));
+            qwenLanguagePicker = buildCustomSelect(selectOptions, { value });
+            elements.qwenLanguagePickerHost.appendChild(qwenLanguagePicker);
+        }
+
         function renderQwenRegionPicker(selectedRegion) {
             if (!elements.qwenRegionPickerHost) return;
             elements.qwenRegionPickerHost.innerHTML = '';
@@ -293,6 +325,7 @@
                 elements.qwenDeepseekBaseUrl.value = effective.deepseekBaseUrl;
             }
             renderQwenRegionPicker(effective.region);
+            renderQwenLanguagePicker(effective.language);
             updateQwenHints();
         }
 
@@ -312,6 +345,7 @@
                 deepseekBaseUrl: (elements.qwenDeepseekBaseUrl
                     && String(elements.qwenDeepseekBaseUrl.value || '').trim())
                     || policy.QWEN_DEFAULT_DEEPSEEK_BASE_URL,
+                language: getSelectedQwenLanguage(),
                 model: effective.model || policy.QWEN_DEFAULT_MODEL,
             };
         }
@@ -913,6 +947,7 @@
                 && a.deepseekApiKey === b.deepseekApiKey
                 && a.deepseekModel === b.deepseekModel
                 && a.deepseekBaseUrl === b.deepseekBaseUrl
+                && a.language === b.language
                 && a.model === b.model;
         }
 
@@ -1028,6 +1063,8 @@
             setText('qwenIntroHint', 'qwen_intro_hint');
             setText('qwenWorkspaceLabel', 'qwen_workspace_id');
             setText('qwenRegionLabel', 'qwen_region');
+            setText('qwenLanguageLabel', 'qwen_language_label');
+            setText('qwenLanguageHint', 'qwen_language_hint');
             setText('qwenDeepseekKeyLabel', 'qwen_deepseek_api_key');
             setText('qwenDeepseekModelLabel', 'qwen_deepseek_model');
             setText('qwenDeepseekBaseUrlLabel', 'qwen_deepseek_base_url');

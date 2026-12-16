@@ -427,9 +427,35 @@ if QWEN_REALTIME_REGION not in ("cn-beijing", "ap-southeast-1"):
 QWEN_REALTIME_WORKSPACE_ID = _env_str("QWEN_REALTIME_WORKSPACE_ID", "").strip()
 # Optional full WebSocket URL override for a private gateway or protocol tests.
 QWEN_REALTIME_URL = _env_str("QWEN_REALTIME_URL", "").strip()
-# Empty language means automatic detection. Otherwise a Qwen ASR language hint
-# (for example zh, en, ja); the provider's final detection still wins per row.
-QWEN_REALTIME_LANGUAGE = _env_str("QWEN_REALTIME_LANGUAGE", "").strip() or None
+# Optional source-language setting for Qwen realtime ASR. Empty / "auto"
+# means automatic detection. Otherwise exactly one of the Qwen-supported codes
+# is sent as session.input_audio_transcription.language. The API accepts one
+# language at a time; fixing it reduces auto-detection confusion on loanwords
+# but is not a hard "only accept this language" filter.
+QWEN_REALTIME_LANGUAGE_CODES = (
+    "zh", "yue", "en", "ja", "de", "ko", "ru", "fr", "pt", "ar", "it", "es",
+    "hi", "id", "th", "tr", "uk", "vi", "cs", "da", "fil", "fi", "is", "ms",
+    "no", "pl", "sv",
+)
+
+
+def normalize_qwen_realtime_language(value) -> str | None:
+    """Return a Qwen ASR language code, or None for automatic detection."""
+    raw = str(value or "").strip().lower()
+    if raw in ("", "auto"):
+        return None
+    if raw not in QWEN_REALTIME_LANGUAGE_CODES:
+        raise ValueError(f"Unsupported Qwen realtime ASR language: {value!r}")
+    return raw
+
+
+try:
+    QWEN_REALTIME_LANGUAGE = normalize_qwen_realtime_language(
+        _env_str("QWEN_REALTIME_LANGUAGE", "")
+    )
+except ValueError as _qwen_language_error:
+    print(f"⚠️  {_qwen_language_error}; fallback to automatic detection")
+    QWEN_REALTIME_LANGUAGE = None
 QWEN_REALTIME_SILENCE_MS = max(200, min(6000, _env_int("QWEN_REALTIME_SILENCE_MS", 400)))
 QWEN_REALTIME_THRESHOLD = min(1.0, max(-1.0, _env_float("QWEN_REALTIME_THRESHOLD", 0.0)))
 QWEN_REALTIME_RECONNECT_SECONDS = max(0.2, _env_float("QWEN_REALTIME_RECONNECT_SECONDS", 1.0))
@@ -904,7 +930,7 @@ SERVER_ROUTE_RERACE_MIN_INTERVAL_SECONDS = 30.0
 # Test the relay-mirror fallback: treat the official site as unreachable when
 # choosing the route (requests already sent to it are not blocked).
 SIMULATE_OFFICIAL_UNREACHABLE = _env_bool("SIMULATE_OFFICIAL_UNREACHABLE", False)
-CLIENT_VERSION = "5.6.1"
+CLIENT_VERSION = "5.6.2"
 CLIENT_VERSION_HEADER = "X-Client-Version"
 
 # Optional pre-configured account token (long-lived ss_ key). Read-only fallback;
@@ -1219,6 +1245,8 @@ def configure_qwen_provider(
     deepseek_api_key: str | None = None,
     deepseek_model: str | None = None,
     deepseek_base_url: str | None = None,
+    language: str | None = None,
+    update_language: bool = False,
 ) -> None:
     """Apply direct-provider settings pushed by the local Web UI.
 
@@ -1226,7 +1254,7 @@ def configure_qwen_provider(
     the program never writes ``.env``. Empty optional values leave the current
     value alone so an environment fallback stays usable.
     """
-    global QWEN_REALTIME_WORKSPACE_ID, QWEN_REALTIME_REGION, QWEN_REALTIME_MODEL
+    global QWEN_REALTIME_WORKSPACE_ID, QWEN_REALTIME_REGION, QWEN_REALTIME_MODEL, QWEN_REALTIME_LANGUAGE
     global LLM_BASE_URL, LLM_API_KEY, LLM_MODEL, _LLM_API_KEYS, _LLM_API_KEY_INDEX
 
     workspace = str(workspace_id or "").strip()
@@ -1248,6 +1276,10 @@ def configure_qwen_provider(
     )
     if ds_model:
         LLM_MODEL = ds_model
+    if update_language:
+        # "auto" / empty explicitly clears even an environment-provided
+        # language, because the saved UI choice takes precedence.
+        QWEN_REALTIME_LANGUAGE = normalize_qwen_realtime_language(language)
     key = str(deepseek_api_key or "").strip()
     if key:
         LLM_API_KEY = key

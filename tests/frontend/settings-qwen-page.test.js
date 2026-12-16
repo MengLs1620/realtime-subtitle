@@ -17,6 +17,7 @@ const ENV_QWEN_CONFIG = {
     model: 'qwen3-asr-flash-realtime',
     deepseek_model: 'deepseek-flash',
     deepseek_base_url: 'https://api.deepseek.com',
+    language: 'auto',
     deepseek_key_present: false,
 };
 
@@ -139,6 +140,12 @@ describe('full-page Qwen + DeepSeek provider', () => {
                 'body > .custom-select-menu .custom-select-option',
             )];
             regionOptions[1].click();
+            page.document.querySelector('#qwenLanguagePicker .custom-select-button').click();
+            const languageOptions = [...page.document.querySelectorAll(
+                'body > .custom-select-menu .custom-select-option',
+            )];
+            // Option 0 is "auto"; option 1 is Japanese. Exercise a fixed source language.
+            languageOptions[1].click();
 
             const beforeSave = page.fetchCalls.length;
             page.document.getElementById('settingsSaveButton').click();
@@ -158,6 +165,7 @@ describe('full-page Qwen + DeepSeek provider', () => {
                     deepseek_api_key: 'ds-key',
                     deepseek_model: 'deepseek-chat',
                     deepseek_base_url: 'https://ds.example/v1',
+                    language: 'ja',
                 },
                 sleep_on_silence: true,
             });
@@ -172,6 +180,7 @@ describe('full-page Qwen + DeepSeek provider', () => {
                 deepseekApiKey: 'ds-key',
                 deepseekModel: 'deepseek-chat',
                 deepseekBaseUrl: 'https://ds.example/v1',
+                language: 'ja',
                 model: 'qwen3-asr-flash-realtime',
             });
             expect(JSON.parse(page.window.localStorage.getItem('subtitleServer.v1')))
@@ -237,6 +246,7 @@ describe('full-page Qwen + DeepSeek provider', () => {
             deepseekApiKey: 'ds-saved',
             deepseekModel: 'deepseek-chat',
             deepseekBaseUrl: 'https://ds.example/v1',
+            language: 'ja',
             model: 'qwen3-asr-flash-realtime',
         };
         const qwenConfig = {
@@ -292,6 +302,7 @@ describe('full-page Qwen + DeepSeek provider', () => {
                     deepseek_api_key: 'ds-saved',
                     deepseek_model: 'deepseek-chat',
                     deepseek_base_url: 'https://ds.example/v1',
+                    language: 'ja',
                 },
                 sleep_on_silence: true,
                 startup: true,

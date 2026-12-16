@@ -362,6 +362,7 @@ describe('settings policy qwen provider', () => {
         deepseekApiKey: 'ds-saved',
         deepseekModel: 'deepseek-chat',
         deepseekBaseUrl: 'https://ds.example/v1',
+        language: 'auto',
         model: 'qwen3-asr-flash-realtime',
     };
     const backendQwen = {
@@ -370,6 +371,7 @@ describe('settings policy qwen provider', () => {
         model: 'qwen3-asr-flash-realtime',
         deepseek_model: 'deepseek-flash',
         deepseek_base_url: 'https://api.deepseek.com',
+        language: 'auto',
         deepseek_key_present: true,
     };
     const matchingBackend = {
@@ -398,6 +400,7 @@ describe('settings policy qwen provider', () => {
                 deepseek_api_key: 'ds-saved',
                 deepseek_model: 'deepseek-chat',
                 deepseek_base_url: 'https://ds.example/v1',
+                language: 'auto',
             },
         });
         expect(SettingsPolicy.buildSetupBody('qwen', null, {})).toEqual({
@@ -410,6 +413,7 @@ describe('settings policy qwen provider', () => {
                 deepseek_api_key: '',
                 deepseek_model: 'deepseek-flash',
                 deepseek_base_url: 'https://api.deepseek.com',
+                language: 'auto',
             },
         });
     });
@@ -422,6 +426,7 @@ describe('settings policy qwen provider', () => {
             deepseekApiKey: '',
             deepseekModel: 'deepseek-flash',
             deepseekBaseUrl: 'https://api.deepseek.com',
+            language: 'auto',
             model: 'qwen3-asr-flash-realtime',
         });
         // Normalizes a trailing slash and never takes a secret from the backend.
@@ -487,6 +492,45 @@ describe('settings policy qwen provider', () => {
         expect(directSettingsNeedSetup({
             ...direct, qwenConfig: { ...savedQwen, deepseekModel: 'deepseek-flash' },
         })).toBe(true);
+        expect(directSettingsNeedSetup({
+            ...direct, qwenConfig: { ...savedQwen, language: 'ja' },
+        })).toBe(true);
+    });
+
+    it('normalizes the Qwen recognition language and preserves a fixed single choice', () => {
+        expect(SettingsPolicy.QWEN_DEFAULT_LANGUAGE).toBe('auto');
+        expect(SettingsPolicy.normalizeQwenLanguage('')).toBe('auto');
+        expect(SettingsPolicy.normalizeQwenLanguage('auto')).toBe('auto');
+        expect(SettingsPolicy.normalizeQwenLanguage('JA')).toBe('ja');
+        expect(SettingsPolicy.normalizeQwenLanguage('ko')).toBe('ko');
+        expect(SettingsPolicy.normalizeQwenLanguage('yue')).toBe('yue');
+        expect(SettingsPolicy.normalizeQwenLanguage('not-a-language')).toBe('auto');
+        expect(SettingsPolicy.QWEN_REALTIME_LANGUAGE_CODES).toContain('ja');
+        expect(SettingsPolicy.QWEN_REALTIME_LANGUAGE_CODES).toContain('ko');
+        expect(SettingsPolicy.QWEN_REALTIME_LANGUAGE_CODES).not.toContain('auto');
+
+        const saved = SettingsPolicy.normalizeQwenConfig({ workspaceId: 'ws', language: 'ja' });
+        expect(saved.language).toBe('ja');
+        expect(SettingsPolicy.buildQwenSetupConfig(saved).language).toBe('ja');
+        expect(SettingsPolicy.resolveQwenConfig({}, { ...backendQwen, language: 'ko' }).language).toBe('ko');
+        expect(SettingsPolicy.qwenConfigNeedsSetup({
+            qwenConfig: saved,
+            previousQwenConfig: { ...saved, language: 'auto' },
+            backendQwenConfig: { ...matchingBackend, language: 'auto' },
+        })).toBe(true);
+
+        // Preferences saved before this option existed inherit a fixed env
+        // language instead of forcing it back to auto on startup.
+        const { language: omittedLanguage, ...legacySaved } = savedQwen;
+        expect(omittedLanguage).toBeTruthy();
+        expect(SettingsPolicy.resolveQwenConfig(
+            legacySaved, { ...backendQwen, language: 'ja' },
+        ).language).toBe('ja');
+        expect(SettingsPolicy.qwenConfigNeedsSetup({
+            qwenConfig: legacySaved,
+            previousQwenConfig: legacySaved,
+            backendQwenConfig: { ...matchingBackend, language: 'ja' },
+        })).toBe(false);
     });
 
     it('drops the inherited OpenRouter model slug from the official DeepSeek route', () => {

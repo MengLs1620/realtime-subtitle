@@ -10,6 +10,15 @@
     const QWEN_DEFAULT_MODEL = 'qwen3-asr-flash-realtime';
     const QWEN_DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
     const QWEN_DEFAULT_DEEPSEEK_BASE_URL = 'https://api.deepseek.com';
+    // Qwen3-ASR-Flash-Realtime accepts one source language per session.
+    // Keep 日语/韩语/英语 near the front for the VRChat use case; the rest are
+    // the full official list documented for session.input_audio_transcription.language.
+    const QWEN_REALTIME_LANGUAGE_CODES = Object.freeze([
+        'ja', 'ko', 'en', 'zh', 'yue', 'de', 'fr', 'es', 'ru', 'pt', 'it', 'ar',
+        'hi', 'th', 'vi', 'id', 'tr', 'uk', 'pl', 'cs', 'da', 'fil', 'fi', 'is',
+        'ms', 'no', 'sv',
+    ]);
+    const QWEN_DEFAULT_LANGUAGE = 'auto';
 
     function providerModelInfo(providerModels, provider) {
         const info = providerModels && typeof providerModels === 'object'
@@ -93,6 +102,13 @@
         return QWEN_REGIONS.includes(normalized) ? normalized : QWEN_DEFAULT_REGION;
     }
 
+    function normalizeQwenLanguage(language) {
+        const normalized = String(language || '').trim().toLowerCase();
+        return QWEN_REALTIME_LANGUAGE_CODES.includes(normalized)
+            ? normalized
+            : QWEN_DEFAULT_LANGUAGE;
+    }
+
     function normalizeQwenDeepseekBaseUrl(value) {
         const raw = String(value || '').trim().replace(/\/+$/, '');
         return raw || QWEN_DEFAULT_DEEPSEEK_BASE_URL;
@@ -129,6 +145,7 @@
                 pick('deepseekModel', 'deepseek_model'), deepseekBaseUrl,
             ),
             deepseekBaseUrl,
+            language: normalizeQwenLanguage(pick('language', 'language')),
             model: pick('model', 'model') || QWEN_DEFAULT_MODEL,
         };
     }
@@ -163,6 +180,7 @@
                 pick('deepseekModel', 'deepseek_model'), deepseekBaseUrl,
             ),
             deepseekBaseUrl,
+            language: normalizeQwenLanguage(pick('language', 'language')),
             model: pick('model', 'model') || QWEN_DEFAULT_MODEL,
         };
     }
@@ -176,6 +194,7 @@
             deepseek_api_key: normalized.deepseekApiKey,
             deepseek_model: normalized.deepseekModel,
             deepseek_base_url: normalized.deepseekBaseUrl,
+            language: normalized.language,
         };
     }
 
@@ -191,9 +210,18 @@
             ? backendQwenConfig
             : null;
         if (!backend) return true;
-        const desired = normalizeQwenConfig(qwenConfig);
+        const saved = qwenConfig && typeof qwenConfig === 'object' ? qwenConfig : {};
+        const desired = normalizeQwenConfig(saved);
         if (desired.workspaceId !== String(backend.workspace_id || '').trim()) return true;
         if (desired.region !== normalizeQwenRegion(backend.region)) return true;
+        // Language is a later addition: an older saved config without this
+        // key should inherit an environment-provided QWEN_REALTIME_LANGUAGE
+        // instead of silently overwriting it with "auto". Once the UI saves a
+        // choice it is explicit and is compared normally.
+        const desiredLanguage = Object.prototype.hasOwnProperty.call(saved, 'language')
+            ? desired.language
+            : normalizeQwenLanguage(backend.language);
+        if (desiredLanguage !== normalizeQwenLanguage(backend.language)) return true;
         const backendDeepseekModel = String(backend.deepseek_model || '').trim()
             || QWEN_DEFAULT_DEEPSEEK_MODEL;
         if (desired.deepseekModel !== backendDeepseekModel) return true;
@@ -486,6 +514,7 @@
         resolveConnectionMode,
         normalizeSonioxRegion,
         normalizeQwenRegion,
+        normalizeQwenLanguage,
         normalizeQwenDeepseekBaseUrl,
         normalizeQwenDeepseekModel,
         normalizeQwenConfig,
@@ -498,6 +527,8 @@
         buildProviderSyncPlan,
         resolveForceOpenAction,
         shouldPreopenHostedLogin,
+        QWEN_REALTIME_LANGUAGE_CODES,
+        QWEN_DEFAULT_LANGUAGE,
     };
 
     root.SettingsPolicy = api;

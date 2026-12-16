@@ -498,6 +498,8 @@ class ProviderManager:
                 deepseek_api_key=qcfg.get("deepseek_api_key"),
                 deepseek_model=qcfg.get("deepseek_model"),
                 deepseek_base_url=qcfg.get("deepseek_base_url"),
+                language=qcfg.get("language"),
+                update_language="language" in qcfg,
             )
 
         if use_env:

@@ -53,6 +53,7 @@
                     || 'deepseek-flash',
                 deepseekBaseUrl: String(source.deepseekBaseUrl ?? source.deepseek_base_url ?? '')
                     .trim().replace(/\/+$/, '') || 'https://api.deepseek.com',
+                language: String(source.language ?? '').trim().toLowerCase() || 'auto',
                 model: String(source.model ?? '').trim() || 'qwen3-asr-flash-realtime',
             };
         }

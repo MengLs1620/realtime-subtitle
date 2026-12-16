@@ -6,9 +6,11 @@
 - **译**：DeepSeek 的 OpenAI 兼容聊天接口只接收识别出的文字。每收到一版新的中间识别稿，就把最新原文和上一版译文作为草稿交给 DeepSeek 重译；最终稿再确认一次。看起来是同一行译文不断长出来并修正，**不是 DeepSeek 的逐 token 流式接口**。
 - 不经过作者托管中转，不需要作者的 credits，也不需要下载 Qwen3-ASR / Hy-MT3 的本地 GGUF 模型。
 
-> 状态：功能已实现并通过离线/模拟测试（231 项新增后端测试、1713 项后端通过、1087 项前端通过）并已构建 Windows 可执行文件。**用户已于 2026-12-16 用自己的真实 Key 实测 v5.6.1，反馈“暂时没问题”**；这确认了基本链路可用，但长时间稳定性、延迟、翻译准确率和费用仍以实际使用为准。详见仓库 `VERIFICATION.md`。
+> 状态：功能已实现并通过离线/模拟测试（234 项新增后端测试、1716 项后端通过、1088 项前端通过）并已构建 Windows 可执行文件。**用户已于 2026-12-16 用自己的真实 Key 实测 v5.6.1，反馈“暂时没问题”**；这确认了基本链路可用。v5.6.2 新增“识别语言”选项还需要用户实测不同语言的识别效果。详见仓库 `VERIFICATION.md`。
 
 > **重要更新（5.6.1，2026-12-16）**：修复首次启动时把旧的 OpenRouter 默认模型 `openai/gpt-oss-120b:google-vertex` 带入 DeepSeek 官方设置、导致 DeepSeek 报“模型无效”并反复弹错的问题。旧版本保存过的错误模型也会在新版启动加载设置时自动纠正为 `deepseek-flash`。如果你界面上显示“仅显示原文”，那只是字幕显示模式；点眼睛按钮一次切到“仅显示翻译”即可看到译文。
+
+> **新增（5.6.2，2026-12-16）**：Qwen 设置里新增“识别语言”，默认自动检测；可固定为日语 `ja`、韩语 `ko`、英语 `en` 等千问支持的单一语种，用来减少外来词导致的自动语种误判。选语言只影响听写，不会改变要翻译成的目标语言；固定后也不保证过滤掉其他语言的真实语音。保存设置会自动重连并记住该选择。
 
 ## 一、需要准备
 
@@ -27,6 +29,7 @@
    - **Qwen / DashScope API Key**：填在原来的 API Key 输入框；
    - **Workspace ID**：百炼业务空间 ID；
    - **地域**：北京 `cn-beijing` 或新加坡 `ap-southeast-1`；东南亚国际地域价格不同；
+   - **识别语言**：默认“自动检测”。如果日语、韩语里的外来词常被误判成其他语言，可固定选择日语、韩语、英语等。它只影响千问的听写，不会改变翻译目标语言。千问一次只能指定一种语言；固定后不是“只接受该语言”的强过滤，说别的语言可能被按所选语言转写出错误内容。
    - **DeepSeek API Key**：密码输入框，可留空表示使用环境变量 `LLM_API_KEY`；
    - **DeepSeek 模型**：默认 `deepseek-flash`，可改；
    - **DeepSeek Base URL**：默认 `https://api.deepseek.com`；普通使用不用改。
@@ -55,7 +58,7 @@ DASHSCOPE_API_KEY="你的百炼 API Key"
 QWEN_REALTIME_WORKSPACE_ID="你的业务空间 ID"
 QWEN_REALTIME_REGION="cn-beijing"        # 或 ap-southeast-1
 QWEN_REALTIME_MODEL="qwen3-asr-flash-realtime"
-QWEN_REALTIME_LANGUAGE=""                 # 留空自动识别语种；需要时可填 zh / en / ja 等提示
+QWEN_REALTIME_LANGUAGE=""                 # 留空或 auto = 自动检测；固定识别语言填 ja / ko / en 等
 QWEN_REALTIME_SILENCE_MS="400"            # VAD 判定说完的静音时长；越小越早收句
 QWEN_REALTIME_THRESHOLD="0.0"
 # DeepSeek 翻译（项目通用 LLM_* 配置）
@@ -69,6 +72,7 @@ LLM_REQUEST_JSON='{"thinking": {"type": "disabled"}}'
 
 | 环境变量 | 默认 | 作用 |
 |---|---|---|
+| `QWEN_REALTIME_LANGUAGE` | 空（自动） | 指定千问听写的源语言，只能填一个官方支持的代码（如 `ja` 日语、`ko` 韩语、`en` 英语、`yue` 粤语）；界面保存的“识别语言”优先。它影响听写语言判断，不改变翻译目标语言，也不是强制的语言过滤。 |
 | `QWEN_REALTIME_SILENCE_MS` | `400` | 服务端判断一句结束的静音毫秒；过小会切碎句子，过大延迟收句。范围 200–6000。 |
 | `QWEN_REALTIME_THRESHOLD` | `0.0` | 服务端 VAD 灵敏度；越高越不敏感（环境很吵时可试调高）。 |
 | `QWEN_REALTIME_RECONNECT_SECONDS` | `1.0` | 断线重连初始等待；客户端使用有上限的指数退避。 |

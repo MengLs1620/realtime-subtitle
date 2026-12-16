@@ -1028,6 +1028,11 @@ class WebServer:
                 return web.json_response(
                     {"status": "error", "message": "DEEPSEEK_KEY_REQUIRED"}, status=400
                 )
+            if "language" in qwen_config:
+                try:
+                    config.normalize_qwen_realtime_language(qwen_config.get("language"))
+                except ValueError as error:
+                    return web.json_response({"status": "error", "message": str(error)}, status=400)
 
         if "sleep_on_silence" in payload:
             if not isinstance(payload.get("sleep_on_silence"), bool):
@@ -1176,6 +1181,7 @@ class WebServer:
             "workspace_id": config.QWEN_REALTIME_WORKSPACE_ID,
             "region": config.QWEN_REALTIME_REGION,
             "model": config.QWEN_REALTIME_MODEL,
+            "language": config.QWEN_REALTIME_LANGUAGE or "auto",
             "deepseek_model": config.normalize_qwen_deepseek_model(config.LLM_MODEL, base_url),
             "deepseek_base_url": base_url,
             "deepseek_key_present": bool(config.get_llm_api_keys()),

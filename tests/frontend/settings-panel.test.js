@@ -58,6 +58,8 @@ function setup(overrides = {}) {
                         <input id="qwenWorkspaceId" type="text"></label>
                     <p id="qwenWorkspaceHint"></p>
                     <span id="qwenRegionLabel"></span><div id="qwenRegionPicker"></div>
+                    <span id="qwenLanguageLabel"></span><div id="qwenLanguagePicker"></div>
+                    <p id="qwenLanguageHint"></p>
                     <label for="qwenDeepseekKey"><span id="qwenDeepseekKeyLabel"></span>
                         <input id="qwenDeepseekKey" type="password"></label>
                     <p id="qwenDeepseekKeyHint"></p>
@@ -132,6 +134,7 @@ function setup(overrides = {}) {
         fetch,
         t,
         buildCustomSelect,
+        languageCatalog: { displayName: (code) => `lang:${code}` },
         loadProviderSettings: () => ({
             ...providerSettings,
             keys: { ...(providerSettings.keys || {}) },
@@ -162,6 +165,8 @@ function setup(overrides = {}) {
             sonioxRegionPickerHost: document.getElementById('sonioxRegionPicker'),
             qwenSection: document.getElementById('qwenSection'),
             qwenRegionPickerHost: document.getElementById('qwenRegionPicker'),
+            qwenLanguagePickerHost: document.getElementById('qwenLanguagePicker'),
+            qwenLanguageHint: document.getElementById('qwenLanguageHint'),
             qwenWorkspaceId: document.getElementById('qwenWorkspaceId'),
             qwenDeepseekKey: document.getElementById('qwenDeepseekKey'),
             qwenDeepseekModel: document.getElementById('qwenDeepseekModel'),
@@ -772,6 +777,7 @@ describe('SettingsPanel Qwen + DeepSeek provider', () => {
             deepseekApiKey: 'ds-saved',
             deepseekModel: 'deepseek-chat',
             deepseekBaseUrl: 'https://ds.example/v1',
+            language: 'ja',
             model: 'qwen3-asr-flash-realtime',
         },
     };
@@ -781,6 +787,7 @@ describe('SettingsPanel Qwen + DeepSeek provider', () => {
         model: 'qwen3-asr-flash-realtime',
         deepseek_model: 'deepseek-flash',
         deepseek_base_url: 'https://api.deepseek.com',
+        language: 'auto',
         deepseek_key_present: false,
     };
     const selectQwen = (page) => {
@@ -828,11 +835,18 @@ describe('SettingsPanel Qwen + DeepSeek provider', () => {
         expect(page.document.getElementById('qwenDeepseekKey').type).toBe('password');
         expect(page.document.getElementById('qwenDeepseekModel').value).toBe('deepseek-chat');
         expect(page.document.getElementById('qwenDeepseekBaseUrl').value).toBe('https://ds.example/v1');
-        expect(page.selectCalls.at(-1).config).toMatchObject({ value: 'ap-southeast-1' });
-        expect(page.selectCalls.at(-1).selectOptions).toEqual([
+        expect(page.selectCalls.at(-2).config).toMatchObject({ value: 'ap-southeast-1' });
+        expect(page.selectCalls.at(-2).selectOptions).toEqual([
             { value: 'cn-beijing', label: 'qwen_region_cn_beijing' },
             { value: 'ap-southeast-1', label: 'qwen_region_ap_southeast_1' },
         ]);
+        expect(page.selectCalls.at(-1).config).toMatchObject({ value: 'ja' });
+        expect(page.selectCalls.at(-1).selectOptions[0]).toEqual({
+            value: 'auto', label: 'qwen_language_auto',
+        });
+        expect(page.selectCalls.at(-1).selectOptions).toContainEqual({
+            value: 'ja', label: 'lang:ja',
+        });
         expect(page.controller.getDraft().qwenConfig).toEqual(savedQwen.qwenConfig);
         page.dom.window.close();
     });
@@ -852,7 +866,8 @@ describe('SettingsPanel Qwen + DeepSeek provider', () => {
         expect(page.document.getElementById('qwenDeepseekKey').value).toBe('');
         expect(page.document.getElementById('qwenDeepseekModel').value).toBe('deepseek-flash');
         expect(page.document.getElementById('qwenDeepseekBaseUrl').value).toBe('https://api.deepseek.com');
-        expect(page.selectCalls.at(-1).config).toMatchObject({ value: 'cn-beijing' });
+        expect(page.selectCalls.at(-2).config).toMatchObject({ value: 'cn-beijing' });
+        expect(page.selectCalls.at(-1).config).toMatchObject({ value: 'auto' });
         expect(page.document.getElementById('apiKeyInput').placeholder)
             .toBe('api_key_placeholder_env_configured|provider=qwen_dashscope_name');
         expect(page.document.getElementById('qwenDeepseekKeyHint').textContent)
@@ -901,10 +916,16 @@ describe('SettingsPanel Qwen + DeepSeek provider', () => {
             deepseekApiKey: 'ds-new',
             deepseekModel: 'deepseek-flash',
             deepseekBaseUrl: 'https://api.deepseek.com',
+            language: 'auto',
             model: 'qwen3-asr-flash-realtime',
         });
         expect(draft.apiKey).toBe('dash-key');
         expect(page.controller.hasUnsavedChanges()).toBe(true);
+
+        const languagePicker = page.selectCalls.at(-1).picker;
+        languagePicker.value = 'ko';
+        expect(page.controller.getDraft().qwenConfig.language).toBe('ko');
+        expect(page.controller.getDraft().qwenConfig.deepseekModel).toBe('deepseek-flash');
         page.dom.window.close();
     });
 
