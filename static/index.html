@@ -99,6 +99,13 @@
                 </svg>
             </button>
 
+            <!-- Qwen-only: quick recognition-language selector (right-side control bar). -->
+            <button class="control-button" id="qwenLanguageButton" type="button" title="Recognition language" aria-label="Recognition language" hidden>
+                <svg class="control-icon" aria-hidden="true">
+                    <use href="icons/lucide-sprite.svg#audio-lines"></use>
+                </svg>
+            </button>
+
             <button class="control-button" id="translationLangButton" type="button" title="Translation language">
                 <svg class="control-icon" id="translationLangIcon" aria-hidden="true">
                     <use href="icons/lucide-sprite.svg#languages"></use>
@@ -921,6 +928,7 @@
     <script src="js/settings-save.js"></script>
     <script src="js/settings-flow-controller.js"></script>
     <script src="js/settings-ui.js"></script>
+    <script src="js/recognition-language-ui.js"></script>
     <script src="js/theme-controller.js"></script>
     <script src="js/ui-config-controller.js"></script>
     <script src="js/hosted.js"></script>

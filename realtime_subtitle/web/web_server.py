@@ -1187,6 +1187,57 @@ class WebServer:
             "deepseek_key_present": bool(config.get_llm_api_keys()),
         }
 
+    async def qwen_language_set_handler(self, request):
+        """Change the Qwen ASR recognition language from the main window.
+
+        Only the language is updated; the workspace, credentials and DeepSeek
+        settings already held by the backend stay untouched. The active Qwen
+        session is rebuilt so the new language takes effect immediately.
+        """
+        if not self._is_loopback_request(request):
+            return web.json_response({"status": "error", "message": "localhost only"}, status=403)
+        if LOCK_MANUAL_CONTROLS:
+            return web.json_response(
+                {"status": "error", "message": "Configuration is locked by server config"},
+                status=403,
+            )
+        manager = self.provider_manager
+        if manager is None or config.TRANSLATION_PROVIDER != "qwen":
+            return web.json_response(
+                {"status": "error", "message": "Qwen recognition is not active"},
+                status=400,
+            )
+        try:
+            payload = await request.json()
+        except Exception:
+            payload = {}
+        if not isinstance(payload, dict):
+            return web.json_response({"status": "error", "message": "Invalid payload"}, status=400)
+        try:
+            language = config.normalize_qwen_realtime_language(payload.get("language"))
+        except ValueError as error:
+            return web.json_response({"status": "error", "message": str(error)}, status=400)
+
+        # Rebuilding the session must not turn a paused session back on.
+        paused = bool(getattr(getattr(self, "session", None), "is_paused", False))
+        try:
+            result = await manager.apply_provider(
+                "qwen",
+                qwen_config={"language": language or "auto"},
+                start_paused=paused,
+            )
+        except Exception as error:
+            return web.json_response({"status": "error", "message": str(error)}, status=500)
+        return web.json_response({
+            "status": "ok",
+            "language": language or "auto",
+            "boot_id": manager.boot_id,
+            "started": bool(result.get("started")),
+            "paused": paused,
+            "setup_required": bool(result.get("setup_required", manager.setup_required)),
+            "error": result.get("error"),
+        })
+
     async def use_env_handler(self, request):
         """从环境变量读取 key（清除内存 override 并热切换）。"""
         manager = self.provider_manager
@@ -4233,6 +4284,7 @@ class WebServer:
         app.router.add_get('/llm-refine', self.llm_refine_get_handler)
         app.router.add_post('/llm-refine', self.llm_refine_set_handler)
         app.router.add_post('/translation-mode', self.translation_mode_set_handler)
+        app.router.add_post('/qwen-language', self.qwen_language_set_handler)
         app.router.add_get('/api-key-status', self.api_key_status_handler) # 新增路由
         app.router.add_post('/setup', self.setup_handler)
         app.router.add_post('/use-env', self.use_env_handler)

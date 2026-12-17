@@ -275,6 +275,13 @@ body.dark-theme .lang-popover {
     padding: 14px 16px 16px;
 }
 .audio-source-popover .lang-popover-title { margin-bottom: 10px; }
+.qwen-language-popover {
+    width: min(440px, calc(100vw - 36px));
+    padding: 16px 18px 18px;
+}
+.qwen-language-popover .lang-popover-title { margin-bottom: 10px; }
+.qwen-language-field .custom-select-button { min-height: 38px; }
+.qwen-language-hint { margin: 8px 0 0; }
 .audio-source-popover .audio-source-section { margin-bottom: 10px; padding: 12px 14px; }
 .audio-source-section .settings-row { padding: 0; }
 .audio-source-options { margin-top: 10px; }

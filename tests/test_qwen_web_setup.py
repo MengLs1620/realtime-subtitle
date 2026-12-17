@@ -138,3 +138,79 @@ def test_qwen_translation_mode_cross_provider_sets_only_streaming_or_off(monkeyp
         })))
         assert status == 200 and data["mode"] == expected
         assert instance.provider_manager.ui_translation_mode == expected
+
+
+def _qwen_language_instance(monkeypatch, *, paused=False):
+    monkeypatch.setattr(web_server, "LOCK_MANUAL_CONTROLS", False)
+    monkeypatch.setattr(
+        web_server, "web",
+        SimpleNamespace(json_response=lambda data, status=200: (data, status)),
+    )
+    monkeypatch.setattr(config, "TRANSLATION_PROVIDER", "qwen")
+    instance = _instance()
+    instance.session = SimpleNamespace(is_paused=paused)
+    instance.provider_manager.apply_provider = AsyncMock(return_value={
+        "started": not paused, "setup_required": False, "error": None,
+        "downgraded_two_way": False,
+    })
+    return instance
+
+
+def test_qwen_language_endpoint_reconnects_with_only_the_new_language(monkeypatch):
+    instance = _qwen_language_instance(monkeypatch)
+    data, status = asyncio.run(instance.qwen_language_set_handler(_request({"language": "ja"})))
+    assert status == 200
+    assert data["status"] == "ok"
+    assert data["language"] == "ja"
+    assert data["started"] is True
+    assert data["paused"] is False
+    instance.provider_manager.apply_provider.assert_awaited_once_with(
+        "qwen", qwen_config={"language": "ja"}, start_paused=False,
+    )
+
+
+@pytest.mark.parametrize("payload", [{"language": "auto"}, {"language": ""}, {}])
+def test_qwen_language_endpoint_maps_empty_or_auto_to_auto(monkeypatch, payload):
+    instance = _qwen_language_instance(monkeypatch)
+    data, status = asyncio.run(instance.qwen_language_set_handler(_request(payload)))
+    assert status == 200
+    assert data["language"] == "auto"
+    assert instance.provider_manager.apply_provider.await_args.kwargs["qwen_config"] == {
+        "language": "auto",
+    }
+
+
+def test_qwen_language_endpoint_preserves_a_paused_session(monkeypatch):
+    instance = _qwen_language_instance(monkeypatch, paused=True)
+    data, status = asyncio.run(instance.qwen_language_set_handler(_request({"language": "ko"})))
+    assert status == 200
+    assert data["paused"] is True
+    assert data["started"] is False
+    instance.provider_manager.apply_provider.assert_awaited_once_with(
+        "qwen", qwen_config={"language": "ko"}, start_paused=True,
+    )
+
+
+def test_qwen_language_endpoint_rejects_unknown_language_without_reconnecting(monkeypatch):
+    instance = _qwen_language_instance(monkeypatch)
+    data, status = asyncio.run(instance.qwen_language_set_handler(_request({"language": "xx-bad"})))
+    assert status == 400
+    assert "Unsupported Qwen realtime ASR language" in data["message"]
+    instance.provider_manager.apply_provider.assert_not_awaited()
+
+
+def test_qwen_language_endpoint_requires_the_qwen_provider(monkeypatch):
+    instance = _qwen_language_instance(monkeypatch)
+    monkeypatch.setattr(config, "TRANSLATION_PROVIDER", "soniox")
+    data, status = asyncio.run(instance.qwen_language_set_handler(_request({"language": "ja"})))
+    assert status == 400
+    assert data["message"] == "Qwen recognition is not active"
+    instance.provider_manager.apply_provider.assert_not_awaited()
+
+
+def test_qwen_language_endpoint_honours_locked_manual_controls(monkeypatch):
+    instance = _qwen_language_instance(monkeypatch)
+    monkeypatch.setattr(web_server, "LOCK_MANUAL_CONTROLS", True)
+    data, status = asyncio.run(instance.qwen_language_set_handler(_request({"language": "ja"})))
+    assert status == 403
+    instance.provider_manager.apply_provider.assert_not_awaited()

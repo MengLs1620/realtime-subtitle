@@ -26,6 +26,7 @@ const oscTranslationButton = document.getElementById('oscTranslationButton');
 const oscTranslationIcon = document.getElementById('oscTranslationIcon');
 const furiganaButton = document.getElementById('furiganaButton');
 const furiganaIcon = document.getElementById('furiganaIcon');
+const qwenLanguageButton = document.getElementById('qwenLanguageButton');
 const translationLangButton = document.getElementById('translationLangButton');
 const translationLangIcon = document.getElementById('translationLangIcon');
 const bottomSafeAreaButton = document.getElementById('bottomSafeAreaButton');
@@ -556,7 +557,7 @@ const translationModeController = TranslationModeController.create({
         updateTranslationModeHint: settingsPorts.updateTranslationModeHint,
         renderTranslationModePicker: settingsPorts.renderTranslationModePicker,
         restartRecognition: controlPorts.restartRecognition,
-        updateLanguageControl: () => languageUi.updateAvailability(),
+        updateLanguageControl: () => updateLanguageControls(),
     },
 });
 const subtitleSession = SubtitleSession.create({
@@ -616,6 +617,69 @@ const languageUi = LanguageUI.create({
     renderSubtitles: () => subtitleRuntimeController.render(),
 });
 languageUi.init();
+
+function updateLanguageControls() {
+    languageUi.updateAvailability();
+    recognitionLanguageUi.updateAvailability();
+}
+
+// The Qwen recognition-language selector reuses the same main-window pattern
+// as the translation-language selector. Unlike the settings form, this only
+// changes the source language and reconnects; workspace/key/DeepSeek settings
+// stay exactly as the backend already holds them.
+const recognitionLanguageCatalog = LanguageCatalog.create(
+    SettingsPolicy.QWEN_REALTIME_LANGUAGE_CODES,
+);
+const recognitionLanguageUi = RecognitionLanguageUI.create({
+    document,
+    window,
+    storage: localStorage,
+    t,
+    button: qwenLanguageButton,
+    catalog: recognitionLanguageCatalog,
+    getState: () => ({
+        translationProvider,
+        lockManualControls,
+        setupRequired,
+        offlineMode,
+        backendQwenConfig,
+    }),
+    applyLanguage: applyRecognitionLanguage,
+});
+recognitionLanguageUi.init();
+
+async function applyRecognitionLanguage(language) {
+    const normalized = SettingsPolicy.normalizeQwenLanguage(language);
+    try {
+        const response = await fetch('/qwen-language', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ language: normalized }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || (data && data.status === 'error')) {
+            const message = data && data.message ? localizeBackendMessage(data.message) : '';
+            showToast(message || t('validation_error'), true);
+            return false;
+        }
+        const applied = SettingsPolicy.normalizeQwenLanguage(
+            data && data.language ? data.language : normalized,
+        );
+        backendQwenConfig = { ...(backendQwenConfig || {}), language: applied };
+        // Persist in the same place as the settings form so a cold start keeps
+        // the choice and the settings picker shows the same value.
+        const saved = settingsPorts.loadProviderSettings();
+        saved.qwenConfig = { ...(saved.qwenConfig || {}), language: applied };
+        settingsPorts.saveProviderSettings(saved);
+        subtitleRuntimeController.clear();
+        await settingsPorts.fetchUiConfig();
+        return true;
+    } catch (error) {
+        console.error('Error applying Qwen recognition language:', error);
+        showToast(t('connection_error_try_again'), true);
+        return false;
+    }
+}
 
 // 显示模式: 'both', 'original', 'translation'
 let displayMode = settingsStore.loadDisplayMode();
@@ -1002,7 +1066,7 @@ const appShellController = AppShellController.create({
     },
     actions: {
         updatePauseButtonUi: runtimeControls.updatePauseButtonUi,
-        updateLanguageControl: () => languageUi.updateAvailability(),
+        updateLanguageControl: () => updateLanguageControls(),
         updateOverlayButton: runtimeControls.updateOverlayButton,
         updateVrOverlayButton: runtimeControls.updateVrOverlayButton,
         updateAutoRestartButton: recognitionControls.updateAutoRestartButton,
@@ -1562,7 +1626,10 @@ const uiConfigController = UiConfigController.create({
         renderRuntimeSettingsPickers: settingsPorts.renderRuntimeSettingsPickers,
         applyLockPauseRestartControlsUI: appShellController.applyManualControlPolicy,
         enforceTranslateSegmentMode: controlPorts.enforceTranslateSegmentMode,
-        syncTranslationModeWithBackend: () => { languageUi.updateAvailability(); return languageUi.syncBackendMode(); },
+        syncTranslationModeWithBackend: () => {
+            updateLanguageControls();
+            return languageUi.syncBackendMode();
+        },
         applyTranscriptConfig: (data) => {
             if (transcriptController) transcriptController.applyConfig(data);
         },
